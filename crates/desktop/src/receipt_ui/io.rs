@@ -7,10 +7,11 @@ use api_client::{
 use client_core::{
     drafts::StoredDraft, products::ProductViewKey, receipt::ReceiptReference, workspace::TabId,
 };
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::oneshot;
 
 use crate::{
     catalog_ui::CatalogServices,
+    document_ui::{DocumentUpdate, DocumentWiring, LocalDocumentUpdate},
     network_admission::FeatureNetwork,
     receipt_workflow::{ReceiptAction, ReceiptResult, ReceiptWorkflow},
 };
@@ -18,39 +19,7 @@ use crate::{
 pub(crate) const HISTORY_PAGE_SIZE: i32 = 20;
 const LOOKUP_LIMIT: i32 = 50;
 
-pub(crate) struct ReceiptWiring {
-    pub(crate) workflow: ReceiptWorkflow,
-    pub(crate) updates: mpsc::Sender<ReceiptUpdate>,
-    pub(crate) received: mpsc::Receiver<ReceiptUpdate>,
-}
-
-impl ReceiptWiring {
-    pub(crate) fn new(workflow: ReceiptWorkflow) -> Self {
-        let (updates, received) = mpsc::channel(8);
-        Self {
-            workflow,
-            updates,
-            received,
-        }
-    }
-}
-
-pub(crate) struct ReceiptUpdate {
-    pub(crate) view: ProductViewKey,
-    pub(crate) outcome: LocalReceiptUpdate,
-}
-
-pub(crate) enum LocalReceiptUpdate {
-    Settled {
-        stored: StoredDraft,
-        applied: oneshot::Sender<bool>,
-    },
-    Reload {
-        expected: Box<StoredDraft>,
-        fresh: StoredDraft,
-        result: oneshot::Sender<bool>,
-    },
-}
+pub(crate) type ReceiptWiring = DocumentWiring<ReceiptWorkflow>;
 
 pub(super) trait Port {
     fn submit(&self, request: Request) -> bool;
@@ -194,9 +163,9 @@ impl Port for ReceiptExecutor<'_> {
                     if let ReceiptResult::Saved(stored) = &result {
                         let (applied, delivered) = oneshot::channel();
                         let queued = updates
-                            .send(ReceiptUpdate {
+                            .send(DocumentUpdate {
                                 view,
-                                outcome: LocalReceiptUpdate::Settled {
+                                outcome: LocalDocumentUpdate::Settled {
                                     stored: stored.clone(),
                                     applied,
                                 },
@@ -213,9 +182,9 @@ impl Port for ReceiptExecutor<'_> {
                 Request::Reload(expected, result) => {
                     if let Some(fresh) = workflow.read_local(api.scope, expected.draft.id).await {
                         let _ = updates
-                            .send(ReceiptUpdate {
+                            .send(DocumentUpdate {
                                 view,
-                                outcome: LocalReceiptUpdate::Reload {
+                                outcome: LocalDocumentUpdate::Reload {
                                     expected,
                                     fresh,
                                     result,

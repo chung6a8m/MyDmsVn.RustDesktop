@@ -11,11 +11,11 @@ use api_client::{
     catalog::{Customer, Warehouse, customers, warehouses},
     dto::{Product, ReceiptDetail},
     products, receipt,
-    web4::{self, OriginalOutcome, RecoveryResult},
+    web4::{self, OriginalOutcome, RecoveryResult, UnknownReason},
     web5::{self, TerminalEvidence},
 };
 use client_core::{
-    drafts::{Scope, StoredDraft},
+    drafts::{DraftBody, Scope, StoredDraft},
     recovery::{AuthorizedBaseline, Fence, OperationKind, PendingWrite, RecoveryProtocol},
 };
 use egui::{Context, Ui};
@@ -23,7 +23,10 @@ use serde_json::Value;
 use tokio::{runtime::Handle, sync::oneshot};
 
 use crate::{
-    network_admission::CatalogWriteAccess, receipt_workflow::ReceiptWorkflow, recovery::WriteGate,
+    network_admission::CatalogWriteAccess,
+    receipt_workflow::ReceiptWorkflow,
+    recovery::WriteGate,
+    sales_workflow::{SalesTerminalConfirmation, SalesWorkflow},
     storage::pending::ReleaseResult,
 };
 
@@ -64,13 +67,43 @@ enum Event {
         evidence: Option<ReviewEvidence>,
         released: bool,
         document: Option<String>,
-        receipt_update: Option<Box<StoredDraft>>,
+        draft_update: Option<Box<StoredDraft>>,
     },
 }
 
 enum ReviewEvidence {
     Certificate(TerminalEvidence),
     Baseline(TerminalEvidence, Value),
+}
+
+#[derive(Clone, Default)]
+struct DocumentRecovery {
+    receipts: Option<ReceiptWorkflow>,
+    sales: Option<SalesWorkflow>,
+}
+
+impl DocumentRecovery {
+    fn supports(&self, record: &PendingWrite) -> bool {
+        if record.draft_id().is_none() {
+            return true;
+        }
+        if is_receipt(record) {
+            self.receipts.is_some()
+        } else {
+            self.sales.is_some()
+        }
+    }
+}
+
+fn is_receipt(record: &PendingWrite) -> bool {
+    matches!(
+        record.journal_kind(),
+        Some(
+            OperationKind::ReceiptCreate
+                | OperationKind::ReceiptUpdate
+                | OperationKind::ReceiptPost
+        )
+    )
 }
 
 pub(crate) struct RecoveryUi {
@@ -88,8 +121,8 @@ pub(crate) struct RecoveryUi {
     evidence: Option<ReviewEvidence>,
     pending: Option<oneshot::Receiver<Event>>,
     api: Option<CurrentApi>,
-    receipts: Option<ReceiptWorkflow>,
-    receipt_update: Option<Box<StoredDraft>>,
+    workflows: DocumentRecovery,
+    draft_update: Option<Box<StoredDraft>>,
     write_revision: Arc<AtomicU64>,
     observed_write_revision: u64,
 }
@@ -111,19 +144,38 @@ impl RecoveryUi {
             evidence: None,
             pending: None,
             api: None,
-            receipts: None,
-            receipt_update: None,
+            workflows: DocumentRecovery::default(),
+            draft_update: None,
             write_revision: Arc::new(AtomicU64::new(0)),
             observed_write_revision: 0,
         }
     }
 
     pub(crate) fn set_receipts(&mut self, workflow: ReceiptWorkflow) {
-        self.receipts = Some(workflow);
+        self.workflows.receipts = Some(workflow);
+    }
+
+    pub(crate) fn set_sales(&mut self, workflow: SalesWorkflow) {
+        self.workflows.sales = Some(workflow);
     }
 
     pub(crate) fn take_receipt_update(&mut self) -> Option<StoredDraft> {
-        self.receipt_update.take().map(|stored| *stored)
+        if matches!(
+            self.draft_update.as_ref()?.draft.body,
+            DraftBody::Receipt(_)
+        ) {
+            self.draft_update.take().map(|stored| *stored)
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn take_sales_update(&mut self) -> Option<StoredDraft> {
+        if matches!(self.draft_update.as_ref()?.draft.body, DraftBody::Sales(_)) {
+            self.draft_update.take().map(|stored| *stored)
+        } else {
+            None
+        }
     }
 
     pub(crate) fn sync(&mut self, scope: Option<Scope>, api: Option<CurrentApi>) {
@@ -139,7 +191,7 @@ impl RecoveryUi {
             self.message.clear();
             self.document = None;
             self.evidence = None;
-            self.receipt_update = None;
+            self.draft_update = None;
             self.pending = None;
             self.observed_write_revision = self.write_revision.load(Ordering::Acquire);
             self.inspect();
@@ -216,12 +268,12 @@ impl RecoveryUi {
                 evidence,
                 released,
                 document,
-                receipt_update,
+                draft_update,
             } => {
                 self.message = message;
                 self.evidence = evidence;
                 self.document = document;
-                self.receipt_update = receipt_update;
+                self.draft_update = draft_update;
                 if released {
                     self.fence = Some(Fence::Clear);
                 }
@@ -315,22 +367,20 @@ impl RecoveryUi {
             return;
         };
         let gate = self.gate.clone();
-        let receipts = self.receipts.clone();
+        let workflows = self.workflows.clone();
         if ui
             .add_enabled(!working, egui::Button::new("Kiểm tra kết quả trên máy chủ"))
             .clicked()
         {
             self.evidence = None;
             self.message.clear();
-            self.start(async move { check(gate, receipts, api, record).await });
+            self.start(async move { check(gate, workflows, api, record).await });
             return;
         }
 
         let action_label = match self.evidence {
             Some(ReviewEvidence::Certificate(_)) => "Tải dữ liệu hiện hành",
-            Some(ReviewEvidence::Baseline(_, _))
-                if record.draft_id().is_some() && receipts.is_none() =>
-            {
+            Some(ReviewEvidence::Baseline(_, _)) if !workflows.supports(&record) => {
                 ui.label("Cần cập nhật bản nháp từ dữ liệu này trước khi cho phép ghi tiếp.");
                 return;
             }
@@ -349,7 +399,7 @@ impl RecoveryUi {
             }
             Some(ReviewEvidence::Baseline(terminal, baseline)) => {
                 self.start(async move {
-                    confirm(gate, receipts, api, record, terminal, baseline).await
+                    confirm(gate, workflows, api, record, terminal, baseline).await
                 });
             }
             None => {}
@@ -363,7 +413,7 @@ fn progress(message: impl Into<String>, evidence: Option<ReviewEvidence>, releas
         evidence,
         released,
         document: None,
-        receipt_update: None,
+        draft_update: None,
     }
 }
 
@@ -379,7 +429,7 @@ fn show_data(ui: &mut Ui, title: &'static str, data: &str) {
 
 async fn check(
     gate: WriteGate,
-    receipts: Option<ReceiptWorkflow>,
+    workflows: DocumentRecovery,
     api: CurrentApi,
     record: PendingWrite,
 ) -> Event {
@@ -402,18 +452,28 @@ async fn check(
         RecoveryResult::Committed(result) => {
             let (outcome, permit) = result.into_parts();
             let id = outcome.document_id();
-            let mut receipt_update = None;
+            let mut draft_update = None;
             let released = if record.draft_id().is_none() {
                 api.is_current()
                     && matches!(gate.release(permit).await, Ok(ReleaseResult::Released))
-            } else if let Some(receipts) = receipts {
-                receipt_update = receipts
-                    .recover_committed(&gate, &api.client, api.generation, &outcome, permit)
-                    .await
-                    .map(Box::new);
-                receipt_update.is_some()
             } else {
-                false
+                let settled = if is_receipt(&record) {
+                    if let Some(receipts) = workflows.receipts {
+                        receipts
+                            .recover_committed(&gate, &api.client, api.generation, &outcome, permit)
+                            .await
+                    } else {
+                        None
+                    }
+                } else if let Some(sales) = workflows.sales {
+                    sales
+                        .recover_committed(&gate, &api.client, api.generation, &outcome, permit)
+                        .await
+                } else {
+                    None
+                };
+                draft_update = settled.map(Box::new);
+                draft_update.is_some()
             };
             let message = if released {
                 format!("COMMITTED · Đã đối soát kết quả của chứng từ {id}.")
@@ -432,7 +492,7 @@ async fn check(
                 evidence: None,
                 released,
                 document,
-                receipt_update,
+                draft_update,
             }
         }
         RecoveryResult::NotExecuted(terminal) => progress(
@@ -441,6 +501,11 @@ async fn check(
                 terminal.certificate().case_id()
             ),
             Some(ReviewEvidence::Certificate(terminal)),
+            false,
+        ),
+        RecoveryResult::Unknown(UnknownReason::NotObserved) => progress(
+            "UNKNOWN · Máy chủ chưa quan sát thao tác này. Khóa ghi được giữ.",
+            None,
             false,
         ),
         RecoveryResult::Unknown(_) => progress(
@@ -652,11 +717,7 @@ fn observed_identities(items: &[Value], id: &str, name: &str) -> String {
 }
 
 async fn fetch_baseline(api: &CurrentApi, record: &PendingWrite) -> Option<Value> {
-    let kind = record.journal_kind()?;
-    if matches!(
-        kind,
-        OperationKind::ReceiptCreate | OperationKind::ReceiptUpdate | OperationKind::ReceiptPost
-    ) {
+    if is_receipt(record) {
         let data = if let Some(id) = record.target_id() {
             let receipt = receipt::get(&api.client, api.generation, &api.scope, id)
                 .await
@@ -678,20 +739,10 @@ async fn fetch_baseline(api: &CurrentApi, record: &PendingWrite) -> Option<Value
         };
         return api.is_current().then_some(data);
     }
-    let root = "/api/v1/sales-receipts";
-    let target = record.target_id();
-    let route = if let Some(id) = target {
-        format!("{root}/{id}")
-    } else {
-        format!("{root}?pageSize=1")
-    };
-    let data = api.object(&route).await?;
-    let matches_target = if let Some(id) = target {
-        data["saleId"].as_str() == Some(id.to_string().as_str())
-    } else {
-        data["items"].is_array()
-    };
-    (api.is_current() && matches_target).then_some(data)
+    if record.scope() != &api.scope {
+        return None;
+    }
+    SalesWorkflow::review_baseline(&api.client, api.generation, record).await
 }
 
 fn reviewed_baseline(record: &PendingWrite, terminal: TerminalEvidence, data: Value) -> Event {
@@ -723,7 +774,7 @@ async fn load_baseline(api: CurrentApi, record: PendingWrite, terminal: Terminal
 
 async fn confirm(
     gate: WriteGate,
-    receipts: Option<ReceiptWorkflow>,
+    workflows: DocumentRecovery,
     api: CurrentApi,
     record: PendingWrite,
     reviewed: TerminalEvidence,
@@ -736,6 +787,27 @@ async fn confirm(
             false,
         )
     };
+    if record.draft_id().is_some() && !is_receipt(&record) {
+        let Some(sales) = workflows.sales else {
+            return retry();
+        };
+        return match sales
+            .confirm_not_executed(
+                &gate,
+                &api.client,
+                api.generation,
+                &reviewed,
+                &displayed_data,
+            )
+            .await
+        {
+            SalesTerminalConfirmation::Settled(stored) => confirmed(Some(Box::new(stored))),
+            SalesTerminalConfirmation::ReviewAgain(terminal, data) => {
+                reviewed_baseline(&record, terminal, data)
+            }
+            SalesTerminalConfirmation::StillFenced => retry(),
+        };
+    }
     let RecoveryResult::NotExecuted(terminal) =
         web5::resolve(&api.client, api.generation, &record).await
     else {
@@ -765,8 +837,8 @@ async fn confirm(
     if !api.is_current() {
         return retry();
     }
-    let receipt_update = if record.draft_id().is_some() {
-        let Some(receipts) = receipts else {
+    let draft_update = if record.draft_id().is_some() {
+        let Some(receipts) = workflows.receipts else {
             return retry();
         };
         let detail: Option<ReceiptDetail> = if record.target_id().is_some() {
@@ -790,11 +862,15 @@ async fn confirm(
         }
         None
     };
+    confirmed(draft_update)
+}
+
+fn confirmed(draft_update: Option<Box<StoredDraft>>) -> Event {
     Event::Progress {
         message: "Đã xác nhận ý định cũ chưa thực hiện. Bản nháp được giữ để bạn xem lại và gửi theo thao tác mới.".into(),
         evidence: None,
         released: true,
         document: None,
-        receipt_update,
+        draft_update,
     }
 }

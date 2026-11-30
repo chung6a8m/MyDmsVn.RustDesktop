@@ -197,6 +197,8 @@ impl RequestFailure {
             "GoodsReceipt.AlreadyPosted",
             "GoodsReceipt.NotFound",
             "SalesReceipt.ConcurrencyConflict",
+            "SalesReceipt.AlreadyPosted",
+            "SalesReceipt.NotFound",
             "Product.DuplicateCode",
             "Product.NotFound",
             "Warehouse.DuplicateCode",

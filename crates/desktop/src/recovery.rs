@@ -7,7 +7,7 @@ use client_core::{
 };
 
 use crate::{
-    receipt_workflow::DraftSettlement,
+    document_workflow::DraftSettlement,
     storage::pending::{PendingStore, ReleaseResult, Reservation},
 };
 

@@ -27,7 +27,7 @@
 | RD-03 | Danh mục hàng hóa qua API thật: list, search, lookup, create/update/active | RD-02A, RD-02B | VERIFIED · [Bằng chứng](rd-03.md) |
 | RD-04 | Danh mục kho và khách hàng; tái sử dụng form/list/lookup | RD-03 | VERIFIED · [Bằng chứng](rd-04.md) |
 | RD-05 | Nhập hàng nhiều dòng; nháp máy/server; chốt và đối soát | RD-04, RD-02B | VERIFIED · [Bằng chứng](rd-05.md) |
-| RD-06 | Bán hàng: bàn phím, đơn giá, hàng tặng, dòng trùng và recovery | RD-05 | NOT_STARTED |
+| RD-06 | Bán hàng: bàn phím, đơn giá, hàng tặng, dòng trùng và recovery | RD-05 | VERIFIED · [Bằng chứng](rd-06.md) |
 | RD-07 | In chứng từ, đóng gói, nâng cấp và chẩn đoán vận hành | RD-05; RD-06 cho phạm vi Sales | NOT_STARTED |
 
 RD-00A/RD-00B là thí nghiệm kiểm chứng có phạm vi hẹp. Khi giữ lại mã thí nghiệm, phải đưa nó qua ranh giới và kiểm tra của increment sản phẩm sở hữu phần đó. Không coi demo dùng API giả là chức năng nghiệp vụ đã chạy được.

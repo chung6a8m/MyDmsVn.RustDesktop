@@ -1,7 +1,7 @@
 use api_client::{receipt::ReceiptCapabilities, transport::ClientError};
 use client_core::{
     catalog::ReferenceCatalog,
-    drafts::{DraftBody, StoredDraft},
+    drafts::{DraftBody, LineId, StoredDraft},
     products::ProductViewKey,
     receipt::{
         MAX_RECEIPT_LINES, ReceiptDraft, ReceiptField, ReceiptInputError, ReceiptReference,
@@ -13,22 +13,27 @@ use tokio::sync::oneshot;
 
 use crate::{
     catalog_ui::CatalogPicker,
+    document_grid::{DocumentGrid, EditableRow, GridError, GridOptions, RowAction},
+    document_picker::TextPicker,
     network_admission::poll_reply,
     receipt_workflow::{ReceiptAction, ReceiptResult},
 };
 
-mod chooser;
-mod grid;
 mod history;
 mod io;
 
-use chooser::{Pick, TextPicker};
-use grid::{GridOptions, ReceiptGrid, RowAction};
 use history::History;
-pub(crate) use io::{LocalReceiptUpdate, ReceiptExecutor, ReceiptServices, ReceiptWiring};
+pub(crate) use io::{ReceiptExecutor, ReceiptServices, ReceiptWiring};
 use io::{References, Request};
 
-const BUSY: &str = "Ứng dụng đang bận. Vui lòng thử lại.";
+pub(crate) const BUSY: &str = "Ứng dụng đang bận. Vui lòng thử lại.";
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+enum Pick {
+    Warehouse,
+    Employee,
+    Product(LineId),
+}
 
 struct Writing {
     key: ProductViewKey,
@@ -48,7 +53,7 @@ pub(crate) struct ReceiptEditorInput<'a> {
 }
 
 pub(crate) struct ReceiptUi {
-    grid: ReceiptGrid,
+    grid: DocumentGrid,
     controls: Vec<Id>,
     previous_focus: Option<Id>,
     view: Option<ProductViewKey>,
@@ -73,7 +78,7 @@ pub(crate) struct ReceiptUi {
 impl Default for ReceiptUi {
     fn default() -> Self {
         Self {
-            grid: ReceiptGrid::default(),
+            grid: DocumentGrid::default(),
             controls: Vec::new(),
             previous_focus: None,
             view: None,
@@ -138,15 +143,51 @@ impl ReceiptUi {
         {
             self.grid.focus_new(line);
         }
+        let row_errors: Vec<_> = errors
+            .iter()
+            .filter_map(|error| {
+                error.line.map(|line| GridError {
+                    line,
+                    column: match error.field {
+                        ReceiptField::Quantity => Some(0),
+                        ReceiptField::UnitCost => Some(1),
+                        _ => None,
+                    },
+                    text: field_error(error.field),
+                })
+            })
+            .collect();
+        let mut rows: Vec<_> = receipt
+            .lines
+            .iter_mut()
+            .map(|line| EditableRow {
+                id: line.id,
+                product_label: line
+                    .product
+                    .as_ref()
+                    .map(|product| product.label.clone())
+                    .or_else(|| {
+                        line.legacy_product_text
+                            .as_ref()
+                            .map(|legacy| format!("Chọn lại · {legacy}"))
+                    })
+                    .unwrap_or_else(|| "Chọn sản phẩm".into()),
+                quantity: &mut line.quantity,
+                unit_value: &mut line.unit_cost,
+                gift: None,
+            })
+            .collect();
         if let Some(action) = self.grid.show(
             ui,
             id.with("receipt-lines"),
-            receipt,
+            &mut rows,
             GridOptions {
                 editable,
                 picking: editable && services.is_some(),
-                errors: &errors,
+                errors: &row_errors,
                 controls: &mut self.controls,
+                unit_label: "Đơn giá nhập",
+                gifts: false,
             },
         ) {
             self.row_action(receipt, action);
@@ -324,8 +365,16 @@ impl ReceiptUi {
                     } else {
                         References::Product
                     };
-                    self.references
-                        .show(ui, id.with(("reference-picker", target)), services, kind)
+                    self.references.show(
+                        ui,
+                        id.with(("reference-picker", target)),
+                        services.map(|services| &services.view),
+                        |text, reply| {
+                            services.is_some_and(|services| {
+                                services.port.submit(Request::References(kind, text, reply))
+                            })
+                        },
+                    )
                 }
             });
         if let Some(selected) = response.and_then(|response| response.inner).flatten() {
@@ -671,7 +720,7 @@ impl ReceiptUi {
     }
 }
 
-fn read_status(error: ClientError) -> &'static str {
+pub(crate) fn read_status(error: ClientError) -> &'static str {
     match error {
         ClientError::Forbidden => "Máy chủ từ chối quyền truy cập.",
         ClientError::Network => "Không kết nối được máy chủ.",

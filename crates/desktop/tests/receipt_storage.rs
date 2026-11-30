@@ -5,6 +5,47 @@ use client_core::{
 };
 use mydmsvn_desktop::storage::drafts::{DraftStore, Error};
 
+#[test]
+fn sales_schema_migration_keeps_the_version_two_receipt_settlement_history() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("workspace.sqlite3");
+    let mut store = DraftStore::open(&path).unwrap();
+    let draft = Draft::receipt();
+    store.save(&scope(1), &draft, 0).unwrap();
+    let create = PendingWrite::journaled(
+        scope(1),
+        RecoveryProtocol::Web5,
+        OperationKind::ReceiptCreate,
+        None,
+        "a".repeat(64),
+        Some(draft.id),
+    )
+    .unwrap();
+    let settled = store
+        .commit_receipt_outcome(create.record(), &baseline("AAAAAAAAAAE="))
+        .unwrap();
+    drop(store);
+    let sqlite = rusqlite::Connection::open(&path).unwrap();
+    sqlite
+        .execute_batch(
+            "DROP TABLE sales_settlements; DROP TABLE sales_dispatch; PRAGMA user_version = 2;",
+        )
+        .unwrap();
+    drop(sqlite);
+
+    let mut migrated = DraftStore::open(&path).unwrap();
+    assert_eq!(
+        migrated.get(&scope(1), draft.id).unwrap(),
+        Some(settled.clone())
+    );
+    assert_eq!(
+        migrated
+            .commit_receipt_outcome(create.record(), &baseline("AAAAAAAAAAE="))
+            .unwrap(),
+        settled
+    );
+}
+
 fn scope(actor: i32) -> Scope {
     Scope::from_verified_context(
         "https://example.test",
@@ -231,7 +272,7 @@ fn migration_preserves_legacy_sample_rows_and_allows_typed_resave() {
         .unwrap();
     let sqlite = rusqlite::Connection::open(&path).unwrap();
     sqlite
-        .execute_batch("DROP TABLE receipt_settlements; PRAGMA user_version = 1;")
+        .execute_batch("DROP TABLE receipt_settlements; DROP TABLE sales_settlements; DROP TABLE sales_dispatch; PRAGMA user_version = 1;")
         .unwrap();
     drop(sqlite);
 

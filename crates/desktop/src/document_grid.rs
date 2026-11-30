@@ -1,41 +1,37 @@
-use client_core::{
-    drafts::LineId,
-    receipt::{ReceiptDraft, ReceiptField, ReceiptInputError},
-};
+use client_core::drafts::LineId;
 use egui::{Align, EventFilter, Id, TextEdit, Ui};
 use egui_extras::{Column, TableBuilder};
 
 use crate::business_grid::{BusinessGrid, Cell, CellCommand};
 
 const ROW_HEIGHT: f32 = 29.0;
-const NUMBER_LABELS: [&str; 2] = ["Số lượng", "Đơn giá nhập"];
 
 #[derive(Clone, Copy)]
-pub(super) enum RowAction {
+pub(crate) enum RowAction {
     Choose(LineId),
     Move(LineId, usize),
     Remove(LineId),
 }
 
 #[derive(Default)]
-pub(super) struct ReceiptGrid {
+pub(crate) struct DocumentGrid {
     keyboard: BusinessGrid,
     entered: Option<(Cell, String)>,
 }
 
-impl ReceiptGrid {
-    pub(super) fn focus_new(&mut self, id: LineId) {
+impl DocumentGrid {
+    pub(crate) fn focus_new(&mut self, id: LineId) {
         self.keyboard.focus(Cell {
             line: id,
             column: 0,
         });
     }
 
-    pub(super) fn show(
+    pub(crate) fn show(
         &mut self,
         ui: &mut Ui,
         id: Id,
-        receipt: &mut ReceiptDraft,
+        rows: &mut [EditableRow<'_>],
         options: GridOptions<'_>,
     ) -> Option<RowAction> {
         let GridOptions {
@@ -43,8 +39,10 @@ impl ReceiptGrid {
             picking,
             errors,
             controls,
+            unit_label,
+            gifts,
         } = options;
-        let lines: Vec<_> = receipt.lines.iter().map(|line| line.id).collect();
+        let lines: Vec<_> = rows.iter().map(|line| line.id).collect();
         let (command, focus) = if editable {
             self.keyboard.keyboard(ui, id, &lines, false)
         } else {
@@ -59,13 +57,12 @@ impl ReceiptGrid {
                 CellCommand::Cancel(cell) => {
                     if let Some((entered_cell, initial)) = &self.entered
                         && *entered_cell == cell
-                        && let Some(line) =
-                            receipt.lines.iter_mut().find(|line| line.id == cell.line)
+                        && let Some(line) = rows.iter_mut().find(|line| line.id == cell.line)
                     {
                         let value = if cell.column == 0 {
-                            &mut line.quantity
+                            &mut *line.quantity
                         } else {
-                            &mut line.unit_cost
+                            &mut *line.unit_value
                         };
                         value.clone_from(initial);
                     }
@@ -81,9 +78,12 @@ impl ReceiptGrid {
             .column(Column::remainder().at_least(105.0))
             .column(Column::initial(75.0).at_least(65.0))
             .column(Column::initial(82.0).at_least(70.0))
-            .column(Column::auto())
             .min_scrolled_height(0.0)
             .max_scroll_height(height);
+        if gifts {
+            table = table.column(Column::auto());
+        }
+        table = table.column(Column::auto());
         if let Some(focus) = focus
             && let Some(index) = lines.iter().position(|line| *line == focus.line)
         {
@@ -91,10 +91,13 @@ impl ReceiptGrid {
         }
 
         let mut action = None;
-        let count = receipt.lines.len();
+        let count = rows.len();
         table
             .header(ROW_HEIGHT, |mut header| {
-                for heading in ["Dòng", "Sản phẩm", "Số lượng", "Đơn giá nhập", "Thứ tự"]
+                for heading in ["Dòng", "Sản phẩm", "Số lượng", unit_label]
+                    .into_iter()
+                    .chain(gifts.then_some("Hàng tặng"))
+                    .chain(["Thứ tự"])
                 {
                     header.col(|ui| {
                         ui.strong(heading);
@@ -105,9 +108,9 @@ impl ReceiptGrid {
                 body.rows(ROW_HEIGHT, count, |mut row| {
                     let index = row.index();
                     let number = index + 1;
-                    let line = &mut receipt.lines[index];
+                    let line = &mut rows[index];
                     row.col(|ui| {
-                        let invalid = errors.iter().any(|error| error.line == Some(line.id));
+                        let invalid = errors.iter().any(|error| error.line == line.id);
                         if invalid {
                             ui.colored_label(ui.visuals().error_fg_color, format!("{number} !"));
                         } else {
@@ -115,16 +118,7 @@ impl ReceiptGrid {
                         }
                     });
                     row.col(|ui| {
-                        let label = line
-                            .product
-                            .as_ref()
-                            .map(|product| product.label.clone())
-                            .or_else(|| {
-                                line.legacy_product_text
-                                    .as_ref()
-                                    .map(|legacy| format!("Chọn lại · {legacy}"))
-                            })
-                            .unwrap_or_else(|| "Chọn sản phẩm".into());
+                        let label = &line.product_label;
                         let response = ui
                             .add_enabled(picking, egui::Button::new(label).truncate())
                             .accessible_name(format!("Chọn sản phẩm, dòng {number}"));
@@ -134,8 +128,8 @@ impl ReceiptGrid {
                         }
                     });
                     for (column, label, value) in [
-                        (0, NUMBER_LABELS[0], &mut line.quantity),
-                        (1, NUMBER_LABELS[1], &mut line.unit_cost),
+                        (0, "Số lượng", &mut *line.quantity),
+                        (1, unit_label, &mut *line.unit_value),
                     ] {
                         row.col(|ui| {
                             let cell = Cell {
@@ -175,16 +169,21 @@ impl ReceiptGrid {
                             if focus.is_none() && response.has_focus() {
                                 self.keyboard.select(cell);
                             }
-                            let field = if column == 0 {
-                                ReceiptField::Quantity
-                            } else {
-                                ReceiptField::UnitCost
-                            };
-                            if errors
+                            if let Some(error) = errors
                                 .iter()
-                                .any(|error| error.line == Some(line.id) && error.field == field)
+                                .find(|error| error.line == line.id && error.column == Some(column))
                             {
-                                response.on_hover_text(super::field_error(field));
+                                response.on_hover_text(error.text);
+                            }
+                        });
+                    }
+                    if gifts {
+                        row.col(|ui| {
+                            if let Some(gift) = line.gift.as_deref_mut() {
+                                let response = ui
+                                    .add_enabled(editable, egui::Checkbox::without_text(gift))
+                                    .accessible_name(format!("Hàng tặng, dòng {number}"));
+                                controls.push(response.id);
                             }
                         });
                     }
@@ -218,9 +217,25 @@ impl ReceiptGrid {
     }
 }
 
-pub(super) struct GridOptions<'a> {
-    pub(super) editable: bool,
-    pub(super) picking: bool,
-    pub(super) errors: &'a [ReceiptInputError],
-    pub(super) controls: &'a mut Vec<Id>,
+pub(crate) struct GridOptions<'a> {
+    pub(crate) editable: bool,
+    pub(crate) picking: bool,
+    pub(crate) errors: &'a [GridError],
+    pub(crate) unit_label: &'static str,
+    pub(crate) gifts: bool,
+    pub(crate) controls: &'a mut Vec<Id>,
+}
+
+pub(crate) struct EditableRow<'a> {
+    pub(crate) id: LineId,
+    pub(crate) product_label: String,
+    pub(crate) quantity: &'a mut String,
+    pub(crate) unit_value: &'a mut String,
+    pub(crate) gift: Option<&'a mut bool>,
+}
+
+pub(crate) struct GridError {
+    pub(crate) line: LineId,
+    pub(crate) column: Option<usize>,
+    pub(crate) text: &'static str,
 }

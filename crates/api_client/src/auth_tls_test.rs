@@ -19,6 +19,8 @@ use super::*;
 
 #[path = "receipt_tls_test.rs"]
 mod receipt_tests;
+#[path = "sales_tls_test.rs"]
+mod sales_tests;
 
 const OLD: &str = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 const NEW: &str = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeef";

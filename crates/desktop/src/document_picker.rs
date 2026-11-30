@@ -1,6 +1,5 @@
 use api_client::transport::RequestFailure;
 use client_core::{
-    drafts::LineId,
     products::{ProductQueries, ProductQueryTicket, ProductViewKey},
     receipt::ReceiptReference,
 };
@@ -9,14 +8,9 @@ use tokio::sync::oneshot;
 
 use crate::network_admission::MAX_TAB_READS;
 
-use super::{BUSY, ReceiptServices, References, Request, read_status};
+use crate::receipt_ui::{BUSY, read_status};
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub(super) enum Pick {
-    Warehouse,
-    Employee,
-    Product(LineId),
-}
+pub(crate) type LookupReply = oneshot::Sender<Result<Vec<ReceiptReference>, RequestFailure>>;
 
 struct ReferenceQuery {
     ticket: ProductQueryTicket,
@@ -24,7 +18,7 @@ struct ReferenceQuery {
 }
 
 #[derive(Default)]
-pub(super) struct TextPicker {
+pub(crate) struct TextPicker {
     query: String,
     results: Option<Vec<ReceiptReference>>,
     queries: ProductQueries,
@@ -35,26 +29,26 @@ pub(super) struct TextPicker {
 }
 
 impl TextPicker {
-    pub(super) fn owns_focus(&self, id: Id) -> bool {
+    pub(crate) fn owns_focus(&self, id: Id) -> bool {
         self.controls.contains(&id)
     }
 
-    pub(super) fn show(
+    pub(crate) fn show(
         &mut self,
         ui: &mut Ui,
         id: Id,
-        services: Option<&ReceiptServices<'_>>,
-        kind: References,
+        view: Option<&ProductViewKey>,
+        submit: impl Fn(String, LookupReply) -> bool,
     ) -> Option<ReceiptReference> {
         self.controls.clear();
-        let Some(services) = services else {
+        let Some(view) = view else {
             ui.label("Cần phiên hiện hành để tra cứu.");
             return None;
         };
-        self.poll(&services.view);
+        self.poll(view);
         if !self.started {
             self.started = true;
-            self.search(services, kind);
+            self.search(view, &submit);
         }
         ui.horizontal_wrapped(|ui| {
             let search = ui
@@ -72,7 +66,7 @@ impl TextPicker {
             let button = ui.add_enabled(self.pending.len() < MAX_TAB_READS, Button::new("Tra cứu"));
             self.controls.push(button.id);
             if button.clicked() {
-                self.search(services, kind);
+                self.search(view, &submit);
             }
         });
         if let Some(status) = self.status {
@@ -108,24 +102,20 @@ impl TextPicker {
             .inner
     }
 
-    fn search(&mut self, services: &ReceiptServices<'_>, kind: References) {
+    fn search(&mut self, view: &ProductViewKey, submit: &impl Fn(String, LookupReply) -> bool) {
         if self.query.encode_utf16().count() > 256 || self.query.contains('\0') {
             self.status = Some("Kiểm tra từ khóa tra cứu.");
             return;
         }
         let (request, reply) = oneshot::channel();
-        if self.pending.len() >= MAX_TAB_READS
-            || !services
-                .port
-                .submit(Request::References(kind, self.query.clone(), request))
-        {
+        if self.pending.len() >= MAX_TAB_READS || !submit(self.query.clone(), request) {
             self.status = Some(BUSY);
             return;
         }
         self.results = None;
         self.status = None;
         self.pending.push(ReferenceQuery {
-            ticket: self.queries.begin(services.view.clone()),
+            ticket: self.queries.begin(view.clone()),
             reply,
         });
     }

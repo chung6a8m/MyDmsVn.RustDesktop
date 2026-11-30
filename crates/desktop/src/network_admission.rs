@@ -21,6 +21,7 @@ use crate::{
     receipt_workflow::{ReceiptAction, ReceiptResult, ReceiptWorkflow},
     recovery::{Attempt, DispatchResult, WriteGate},
     recovery_ui::CurrentApi,
+    sales_workflow::{SalesAction, SalesResult, SalesWorkflow},
 };
 
 const CAPACITY: usize = 8;
@@ -80,6 +81,13 @@ impl CatalogWriteAccess {
         context.request_repaint();
     }
 
+    fn document_gate(&self, context: &egui::Context) -> WriteGate {
+        let notice = self.clone();
+        let context = context.clone();
+        self.gate
+            .with_reservation_notice(move || notice.changed(&context))
+    }
+
     pub(crate) async fn execute<T>(
         &self,
         context: &egui::Context,
@@ -111,11 +119,33 @@ impl CatalogWriteAccess {
         if !self.open {
             return ReceiptResult::Fenced;
         }
-        let notice = self.clone();
-        let egui = context.clone();
-        let gate = self
-            .gate
-            .with_reservation_notice(move || notice.changed(&egui));
+        let gate = self.document_gate(context);
+        let result = workflow
+            .submit(
+                &gate,
+                &api.client,
+                api.generation,
+                &api.scope,
+                stored,
+                action,
+            )
+            .await;
+        self.changed(context);
+        result
+    }
+
+    pub(crate) async fn submit_sales(
+        &self,
+        context: &egui::Context,
+        workflow: &SalesWorkflow,
+        api: &CurrentApi,
+        stored: StoredDraft,
+        action: SalesAction,
+    ) -> SalesResult {
+        if !self.open {
+            return SalesResult::Fenced;
+        }
+        let gate = self.document_gate(context);
         let result = workflow
             .submit(
                 &gate,

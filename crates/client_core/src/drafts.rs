@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 use uuid::Uuid;
 
-use crate::receipt::ReceiptDraft;
+use crate::{receipt::ReceiptDraft, sales::SalesDraft};
 
 /// Identity from an authenticated API origin and verified deployment context.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -70,6 +70,7 @@ pub struct LineId(pub u64);
 pub enum DraftBody {
     ReceiptSample(Vec<DraftLine>),
     Receipt(Box<ReceiptDraft>),
+    Sales(Box<SalesDraft>),
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -85,6 +86,13 @@ pub struct Draft {
 }
 
 impl Draft {
+    pub fn sales() -> Self {
+        Self {
+            id: DraftId(Uuid::new_v4()),
+            body: DraftBody::Sales(Box::default()),
+        }
+    }
+
     pub fn receipt() -> Self {
         Self {
             id: DraftId(Uuid::new_v4()),
@@ -114,6 +122,7 @@ impl Draft {
                     !lines.is_empty() && ids.len() == lines.len() && !ids.contains(&LineId(0))
                 }
                 DraftBody::Receipt(receipt) => receipt.is_valid_for_storage(),
+                DraftBody::Sales(sales) => sales.is_valid_for_storage(),
             }
     }
 }

@@ -1,87 +1,42 @@
 use std::path::PathBuf;
 
 use api_client::{
-    auth::{OperationProfile, Phase, SessionClient},
+    auth::SessionClient,
     dto::{
         ReceiptCreateRequest, ReceiptDetail, ReceiptPost, ReceiptPostRequest, ReceiptSaveLine,
         ReceiptUpdateRequest,
     },
     receipt::{FrozenReceiptMutation, ReceiptMutation, ReceiptMutationAck},
-    transport::RequestFailure,
     web4::{CommittedOutcome, OriginalOutcome},
 };
 use client_core::{
     drafts::{DraftBody, DraftId, Scope, StoredDraft},
     receipt::{ReceiptServerBaseline, ReceiptServerLine, ReceiptSubmission, ReceiptSubmissionLine},
-    recovery::{OperationKind, PendingWrite, RecoveryProtocol, ReleasePermit},
+    recovery::{OperationKind, ReleasePermit},
 };
 
 use crate::{
-    recovery::{Attempt, DispatchResult, WriteGate},
-    storage::{drafts::DraftStore, pending::ReleaseResult},
+    document_workflow::{DocumentSession, LocalDocuments},
+    recovery::{Attempt, WriteGate},
+};
+
+pub use crate::document_workflow::{
+    DocumentAction as ReceiptAction, DocumentResult as ReceiptResult,
 };
 
 #[derive(Clone)]
-pub struct ReceiptWorkflow {
-    draft_path: PathBuf,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ReceiptAction {
-    SaveServer,
-    Post,
-}
-
-pub enum ReceiptResult {
-    Saved(StoredDraft),
-    NotSent(Option<RequestFailure>),
-    Uncertain {
-        record: Box<PendingWrite>,
-        error: Option<RequestFailure>,
-    },
-    Fenced,
-    Unavailable,
-    InvalidDraft,
-}
-
-/// Only constructed after the linked draft transaction has committed.
-pub struct DraftSettlement(Box<PendingWrite>);
-
-impl DraftSettlement {
-    pub(crate) fn matches(&self, record: &PendingWrite) -> bool {
-        self.0.as_ref() == record
-    }
-}
+pub struct ReceiptWorkflow(LocalDocuments);
 
 impl ReceiptWorkflow {
     pub fn new(draft_path: PathBuf) -> Self {
-        Self { draft_path }
+        Self(LocalDocuments(draft_path))
     }
 
     pub async fn read_local(&self, scope: Scope, id: DraftId) -> Option<StoredDraft> {
-        let path = self.draft_path.clone();
-        tokio::task::spawn_blocking(move || {
-            DraftStore::open(&path).ok()?.get(&scope, id).ok().flatten()
-        })
-        .await
-        .ok()
-        .flatten()
+        self.0.read(scope, id).await
     }
 
-    async fn verify_submission(&self, scope: Scope, expected: StoredDraft) -> bool {
-        let path = self.draft_path.clone();
-        tokio::task::spawn_blocking(move || {
-            DraftStore::open(&path)
-                .and_then(|mut store| store.verify_submission(&scope, &expected))
-                .unwrap_or(false)
-        })
-        .await
-        .unwrap_or(false)
-    }
-
-    /// Each call requires a locally saved revision and an explicit action. A
-    /// second stale click may reserve after the first clears, but must check
-    /// the revision again inside its own reservation before it can dispatch.
+    /// A new click must verify its exact saved revision again after reservation.
     pub async fn submit(
         &self,
         gate: &WriteGate,
@@ -91,14 +46,14 @@ impl ReceiptWorkflow {
         stored: StoredDraft,
         action: ReceiptAction,
     ) -> ReceiptResult {
-        let protocol = match client.profile() {
-            OperationProfile::Web4 => RecoveryProtocol::Web4,
-            OperationProfile::Web5 => RecoveryProtocol::Web5,
-            OperationProfile::LegacyWeb11 => return ReceiptResult::NotSent(None),
+        let session = DocumentSession {
+            client,
+            generation,
+            scope,
         };
-        if !is_current(client, generation, scope) {
+        let Some(protocol) = session.protocol() else {
             return ReceiptResult::NotSent(None);
-        }
+        };
         let Some(mutation) = build_mutation(&stored, action) else {
             return ReceiptResult::InvalidDraft;
         };
@@ -109,45 +64,44 @@ impl ReceiptWorkflow {
         };
         let result = gate
             .execute(prepared, async |permit| {
-                if !self.verify_submission(scope.clone(), stored).await {
+                let scope = scope.clone();
+                if self
+                    .0
+                    .call(move |store| store.verify_submission(&scope, &stored))
+                    .await
+                    != Some(true)
+                {
                     return Attempt::NotSent(None);
                 }
                 let ack = match frozen.dispatch(permit, client, generation).await {
                     Ok(ack) => ack,
                     Err(error) => return Attempt::from(Err(error)),
                 };
-                if !is_current(client, generation, scope) {
+                if !session.is_current() {
                     return Attempt::Uncertain(None);
                 }
                 let baseline = match &ack {
                     ReceiptMutationAck::Draft(detail) => detail_baseline(detail),
                     ReceiptMutationAck::Posted(post) => posted_baseline(post),
                 };
-                match self.apply(permit.record(), Some(baseline), false).await {
-                    Some((settled, proof)) if is_current(client, generation, scope) => {
-                        Attempt::DraftAcknowledged(settled, proof)
+                let settled = self
+                    .0
+                    .settle(permit.record(), move |store, record| {
+                        store.commit_receipt_outcome(record, &baseline)
+                    })
+                    .await;
+                match settled {
+                    Some((saved, proof)) if session.is_current() => {
+                        Attempt::DraftAcknowledged(saved, proof)
                     }
                     _ => Attempt::Uncertain(None),
                 }
             })
             .await;
-        match result {
-            DispatchResult::Acknowledged(settled) if is_current(client, generation, scope) => {
-                ReceiptResult::Saved(settled)
-            }
-            DispatchResult::Acknowledged(_) => ReceiptResult::Unavailable,
-            DispatchResult::NotSent(error) => ReceiptResult::NotSent(error),
-            DispatchResult::Uncertain { record, error } => {
-                ReceiptResult::Uncertain { record, error }
-            }
-            DispatchResult::Fenced => ReceiptResult::Fenced,
-            DispatchResult::Unavailable => ReceiptResult::Unavailable,
-        }
+        session.result(result)
     }
 
-    /// A committed outcome and its release permit come from decoding and
-    /// checking the original journal record. Save the result first. A crash
-    /// before release leaves the pending record available for exact recovery.
+    /// Apply the original typed result before the fence can be released.
     pub async fn recover_committed(
         &self,
         gate: &WriteGate,
@@ -157,9 +111,14 @@ impl ReceiptWorkflow {
         permit: ReleasePermit,
     ) -> Option<StoredDraft> {
         let record = permit.record();
-        if !is_current(client, generation, record.scope()) || outcome.record() != record {
+        if outcome.record() != record {
             return None;
         }
+        let session = DocumentSession {
+            client,
+            generation,
+            scope: outcome.record().scope(),
+        };
         let baseline = match (record.journal_kind()?, outcome.data()) {
             (
                 OperationKind::ReceiptCreate | OperationKind::ReceiptUpdate,
@@ -170,12 +129,11 @@ impl ReceiptWorkflow {
             }
             _ => return None,
         };
-        let (settled, proof) = self.apply(record, Some(baseline), false).await?;
-        if !is_current(client, generation, record.scope()) {
-            return None;
-        }
-        let released = gate.release_settled(permit, proof).await.ok()?;
-        matches!(released, ReleaseResult::Released).then_some(settled)
+        self.0
+            .release(gate, session, permit, move |store, record| {
+                store.commit_receipt_outcome(record, &baseline)
+            })
+            .await
     }
 
     pub(crate) async fn recover_not_executed(
@@ -186,52 +144,19 @@ impl ReceiptWorkflow {
         permit: ReleasePermit,
         detail: Option<&ReceiptDetail>,
     ) -> Option<StoredDraft> {
-        let record = permit.record();
-        if !is_current(client, generation, record.scope()) {
-            return None;
-        }
-        let (settled, proof) = self
-            .apply(record, detail.map(detail_baseline), true)
-            .await?;
-        if !is_current(client, generation, record.scope()) {
-            return None;
-        }
-        let released = gate.release_settled(permit, proof).await.ok()?;
-        matches!(released, ReleaseResult::Released).then_some(settled)
+        let scope = permit.record().scope().clone();
+        let session = DocumentSession {
+            client,
+            generation,
+            scope: &scope,
+        };
+        let baseline = detail.map(detail_baseline);
+        self.0
+            .release(gate, session, permit, move |store, record| {
+                store.settle_receipt_not_executed(record, baseline.as_ref())
+            })
+            .await
     }
-
-    async fn apply(
-        &self,
-        record: &PendingWrite,
-        baseline: Option<ReceiptServerBaseline>,
-        not_executed: bool,
-    ) -> Option<(StoredDraft, DraftSettlement)> {
-        let path = self.draft_path.clone();
-        let record = Box::new(record.clone());
-        tokio::task::spawn_blocking(move || {
-            let mut store = DraftStore::open(&path).ok()?;
-            let settled = if not_executed {
-                store
-                    .settle_receipt_not_executed(&record, baseline.as_ref())
-                    .ok()?
-            } else {
-                store
-                    .commit_receipt_outcome(&record, baseline.as_ref()?)
-                    .ok()?
-            };
-            Some((settled, DraftSettlement(record)))
-        })
-        .await
-        .ok()
-        .flatten()
-    }
-}
-
-fn is_current(client: &SessionClient, generation: u64, scope: &Scope) -> bool {
-    let view = client.view();
-    view.generation == generation
-        && view.scope.as_ref() == Some(scope)
-        && view.phase == Phase::Active
 }
 
 fn build_mutation(stored: &StoredDraft, action: ReceiptAction) -> Option<ReceiptMutation> {

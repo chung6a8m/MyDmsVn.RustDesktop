@@ -5,6 +5,7 @@ use uuid::Uuid;
 
 use crate::drafts::{Draft, DraftBody, DraftId, DraftLine, LineId, Scope, StoredDraft};
 use crate::receipt::ReceiptDraft;
+use crate::sales::SalesDraft;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct WorkspaceId(Uuid);
@@ -99,6 +100,7 @@ pub enum Message {
     CloseTab(TabId),
     EditLines(TabId, Vec<DraftLine>),
     EditReceipt(TabId, Box<ReceiptDraft>),
+    EditSales(TabId, Box<SalesDraft>),
     Save(TabId),
     Delete(DraftId),
     Completed(Task, Result<Outcome, Failure>),
@@ -110,7 +112,7 @@ struct DraftState {
     revision: u64,
     edit_generation: u64,
     saved_generation: Option<u64>,
-    saved_receipt: Option<Box<ReceiptDraft>>,
+    saved_document: Option<DraftBody>,
     queries: HashMap<LineId, u64>,
     status: Status,
     pending: Option<(Task, Pending)>,
@@ -119,27 +121,56 @@ struct DraftState {
 enum Pending {
     Save {
         generation: u64,
-        receipt: Option<Box<ReceiptDraft>>,
+        document: Option<DraftBody>,
     },
     Delete,
 }
 
 impl DraftState {
     fn new(draft: Draft, revision: u64) -> Self {
-        let saved_receipt = match &draft.body {
-            DraftBody::Receipt(receipt) if revision > 0 => Some(receipt.clone()),
-            _ => None,
-        };
+        let saved_document = (revision > 0)
+            .then(|| document_snapshot(&draft.body))
+            .flatten();
         Self {
             draft,
             revision,
             edit_generation: 0,
             saved_generation: (revision > 0).then_some(0),
-            saved_receipt,
+            saved_document,
             queries: HashMap::new(),
             status: Status::Ready,
             pending: None,
         }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum DocumentFamily {
+    Receipt,
+    Sales,
+}
+
+impl DocumentFamily {
+    fn contains(self, body: &DraftBody) -> bool {
+        matches!(
+            (self, body),
+            (Self::Receipt, DraftBody::Receipt(_)) | (Self::Sales, DraftBody::Sales(_))
+        )
+    }
+}
+
+fn document_snapshot(body: &DraftBody) -> Option<DraftBody> {
+    match body {
+        DraftBody::Receipt(_) | DraftBody::Sales(_) => Some(body.clone()),
+        DraftBody::ReceiptSample(_) => None,
+    }
+}
+
+fn same_local_content(first: &DraftBody, second: &DraftBody) -> bool {
+    match (first, second) {
+        (DraftBody::Receipt(first), DraftBody::Receipt(second)) => first.same_local_content(second),
+        (DraftBody::Sales(first), DraftBody::Sales(second)) => first.same_local_content(second),
+        _ => false,
     }
 }
 
@@ -222,6 +253,10 @@ impl Workspace {
         self.insert_new_draft(Draft::receipt())
     }
 
+    pub fn new_sales_document(&mut self) -> (TabId, DraftId) {
+        self.insert_new_draft(Draft::sales())
+    }
+
     fn insert_new_draft(&mut self, draft: Draft) -> (TabId, DraftId) {
         let id = draft.id;
         self.drafts.insert(id, DraftState::new(draft, 0));
@@ -235,6 +270,14 @@ impl Workspace {
             return None;
         };
         Some((id, receipt))
+    }
+
+    pub fn sales_by_tab(&self, tab: TabId) -> Option<(DraftId, &SalesDraft)> {
+        let id = self.tabs.get(&tab).copied().flatten()?;
+        let DraftBody::Sales(sales) = &self.drafts.get(&id)?.draft.body else {
+            return None;
+        };
+        Some((id, sales))
     }
 
     pub fn upgrade_receipt_for_tab(&mut self, tab: TabId) -> bool {
@@ -257,49 +300,78 @@ impl Workspace {
     /// Adopt validated settlement metadata from SQLite without replacing any
     /// text edited since the durable snapshot was read.
     pub fn apply_receipt_baseline(&mut self, context: &Context, stored: StoredDraft) -> bool {
+        self.apply_document_baseline(context, stored, DocumentFamily::Receipt)
+    }
+
+    pub fn apply_sales_baseline(&mut self, context: &Context, stored: StoredDraft) -> bool {
+        self.apply_document_baseline(context, stored, DocumentFamily::Sales)
+    }
+
+    fn apply_document_baseline(
+        &mut self,
+        context: &Context,
+        stored: StoredDraft,
+        family: DocumentFamily,
+    ) -> bool {
         if self.context().as_ref() != Some(context) || !stored.draft.is_valid() {
             return false;
         }
         let Some(state) = self.drafts.get_mut(&stored.draft.id) else {
             return false;
         };
-        let (DraftBody::Receipt(current), DraftBody::Receipt(durable)) =
-            (&mut state.draft.body, &stored.draft.body)
-        else {
-            return false;
-        };
-        if stored.revision <= state.revision || durable.last_settled().is_none() {
-            return false;
-        }
-        if current.baseline() == durable.baseline()
-            && current.last_settled() == durable.last_settled()
+        let current = &mut state.draft.body;
+        let durable = &stored.draft.body;
+        if stored.revision <= state.revision
+            || !family.contains(current)
+            || !family.contains(durable)
         {
             return false;
         }
-        let pending_receipt = match &state.pending {
-            Some((_, Pending::Save { receipt, .. })) if stored.revision - state.revision > 1 => {
-                receipt.as_deref()
+        let changed = match (&*current, durable) {
+            (DraftBody::Receipt(current), DraftBody::Receipt(durable)) => {
+                durable.last_settled().is_some()
+                    && (current.baseline() != durable.baseline()
+                        || current.last_settled() != durable.last_settled())
+            }
+            (DraftBody::Sales(current), DraftBody::Sales(durable)) => {
+                durable.last_settled().is_some() && !current.same_durable_state(durable)
+            }
+            _ => false,
+        };
+        if !changed {
+            return false;
+        }
+        let pending_document = match &state.pending {
+            Some((_, Pending::Save { document, .. })) if stored.revision - state.revision > 1 => {
+                document.as_ref()
             }
             _ => None,
         };
-        let local_content = current.same_local_content(durable)
+        let local_content = same_local_content(current, durable)
             || state
-                .saved_receipt
-                .as_deref()
-                .is_some_and(|saved| saved.same_local_content(durable))
-            || pending_receipt.is_some_and(|saved| saved.same_local_content(durable));
+                .saved_document
+                .as_ref()
+                .is_some_and(|saved| same_local_content(saved, durable))
+            || pending_document.is_some_and(|saved| same_local_content(saved, durable));
         if !local_content {
             if state.pending.is_none() {
                 state.status = Status::Failed(Failure::RevisionConflict);
             }
             return false;
         }
-        current.use_durable_state(durable);
+        match (&mut *current, durable) {
+            (DraftBody::Receipt(current), DraftBody::Receipt(durable)) => {
+                current.use_durable_state(durable)
+            }
+            (DraftBody::Sales(current), DraftBody::Sales(durable)) => {
+                current.use_durable_state(durable)
+            }
+            _ => unreachable!("validated document family"),
+        }
         state.revision = stored.revision;
-        state.saved_generation = current
-            .same_local_content(durable)
-            .then_some(state.edit_generation);
-        state.saved_receipt = Some(durable.clone());
+        state.saved_generation =
+            same_local_content(current, durable).then_some(state.edit_generation);
+        state.saved_document = document_snapshot(durable);
         // An earlier local CAS either preceded this durable revision or could
         // no longer write. Its late reply must not overwrite this adoption.
         state.pending = None;
@@ -309,16 +381,27 @@ impl Workspace {
 
     /// Apply an explicit SQLite reread only to an unchanged, clean editor.
     pub fn reload_receipt(&mut self, context: &Context, stored: StoredDraft) -> bool {
+        self.reload_document(context, stored, DocumentFamily::Receipt)
+    }
+
+    pub fn reload_sales(&mut self, context: &Context, stored: StoredDraft) -> bool {
+        self.reload_document(context, stored, DocumentFamily::Sales)
+    }
+
+    fn reload_document(
+        &mut self,
+        context: &Context,
+        stored: StoredDraft,
+        family: DocumentFamily,
+    ) -> bool {
         if self.context().as_ref() != Some(context) || !stored.draft.is_valid() {
             return false;
         }
         let Some(state) = self.drafts.get_mut(&stored.draft.id) else {
             return false;
         };
-        let DraftBody::Receipt(durable) = &stored.draft.body else {
-            return false;
-        };
-        if !matches!(state.draft.body, DraftBody::Receipt(_))
+        if !family.contains(&stored.draft.body)
+            || !family.contains(&state.draft.body)
             || state.pending.is_some()
             || state.saved_generation != Some(state.edit_generation)
             || stored.revision < state.revision
@@ -328,7 +411,7 @@ impl Workspace {
         if stored.revision == state.revision {
             return state.draft == stored.draft;
         }
-        state.saved_receipt = Some(durable.clone());
+        state.saved_document = document_snapshot(&stored.draft.body);
         state.draft = stored.draft;
         state.revision = stored.revision;
         state.saved_generation = Some(state.edit_generation);
@@ -401,6 +484,7 @@ impl Workspace {
         let has_line = match &state.draft.body {
             DraftBody::ReceiptSample(lines) => lines.iter().any(|row| row.id == line),
             DraftBody::Receipt(receipt) => receipt.lines.iter().any(|row| row.id == line),
+            DraftBody::Sales(sales) => sales.lines.iter().any(|row| row.id == line),
         };
         if !has_line {
             return None;
@@ -456,6 +540,10 @@ impl Workspace {
             }
             Message::EditReceipt(tab, receipt) => {
                 self.edit_receipt(tab, receipt);
+                None
+            }
+            Message::EditSales(tab, sales) => {
+                self.edit_sales(tab, sales);
                 None
             }
             Message::Save(tab) => self.start_save(tab),
@@ -538,6 +626,26 @@ impl Workspace {
         state.draft.body = DraftBody::Receipt(receipt);
     }
 
+    fn edit_sales(&mut self, tab: TabId, mut sales: Box<SalesDraft>) {
+        let Some(id) = self.tabs.get(&tab).copied().flatten() else {
+            return;
+        };
+        let state = self.drafts.get_mut(&id).expect("linked draft");
+        let DraftBody::Sales(previous) = &state.draft.body else {
+            return;
+        };
+        sales.use_durable_state(previous);
+        if !sales.is_valid_for_storage() || previous == &sales {
+            return;
+        }
+        state.queries.retain(|id, _| {
+            previous.lines.iter().find(|line| line.id == *id)
+                == sales.lines.iter().find(|line| line.id == *id)
+        });
+        state.edit_generation += 1;
+        state.draft.body = DraftBody::Sales(sales);
+    }
+
     fn start_save(&mut self, tab: TabId) -> Option<Effect> {
         let id = self.tabs.get(&tab).copied().flatten()?;
         let task = self.next_task()?;
@@ -545,15 +653,12 @@ impl Workspace {
         if state.pending.is_some() || state.saved_generation == Some(state.edit_generation) {
             return None;
         }
-        let receipt = match &state.draft.body {
-            DraftBody::Receipt(receipt) => Some(receipt.clone()),
-            _ => None,
-        };
+        let document = document_snapshot(&state.draft.body);
         state.pending = Some((
             task.clone(),
             Pending::Save {
                 generation: state.edit_generation,
-                receipt,
+                document,
             },
         ));
         state.status = Status::Working;
@@ -622,13 +727,13 @@ impl Workspace {
                 (
                     Pending::Save {
                         generation,
-                        receipt,
+                        document,
                     },
                     Ok(Outcome::Saved(revision)),
                 ) if state.revision.checked_add(1) == Some(revision) => {
                     state.revision = revision;
                     state.saved_generation = Some(generation);
-                    state.saved_receipt = receipt;
+                    state.saved_document = document;
                     Status::Ready
                 }
                 (Pending::Delete, Ok(Outcome::Deleted)) => {

@@ -15,6 +15,7 @@ use crate::{
     network_admission::FeatureNetwork,
     products_ui::ProductUi,
     receipt_ui::{ReceiptEditorInput, ReceiptExecutor, ReceiptUi, ReceiptWiring},
+    sales_ui::{SalesEditorInput, SalesExecutor, SalesUi, SalesWiring},
     sample_entry::{self, SampleEntry},
     storage::layout::{Layout, Pane, TabDescriptor},
 };
@@ -51,13 +52,13 @@ impl Feature {
 }
 
 enum TabContent {
-    Placeholder,
     Receipt {
         sample: SampleEntry,
         editor: Box<ReceiptUi>,
     },
     Products(Box<ProductUi>),
     Catalog(Box<CatalogUi>),
+    Sales(Box<SalesUi>),
 }
 
 pub struct WorkspaceTab {
@@ -101,13 +102,13 @@ impl WorkspaceTab {
                     editor: Box::default(),
                 },
                 Feature::Products => TabContent::Products(Box::default()),
+                Feature::Sales => TabContent::Sales(Box::default()),
                 Feature::Warehouses => {
                     TabContent::Catalog(Box::new(CatalogUi::new(ReferenceCatalog::Warehouse)))
                 }
                 Feature::Customers => {
                     TabContent::Catalog(Box::new(CatalogUi::new(ReferenceCatalog::Customer)))
                 }
-                _ => TabContent::Placeholder,
             },
             control: None,
         }
@@ -124,7 +125,7 @@ impl WorkspaceTab {
     fn lines<'a>(&self, workspace: &'a Workspace) -> Option<&'a [DraftLine]> {
         match &workspace.draft(self.draft?)?.body {
             DraftBody::ReceiptSample(lines) => Some(lines),
-            DraftBody::Receipt(_) => None,
+            DraftBody::Receipt(_) | DraftBody::Sales(_) => None,
         }
     }
 
@@ -133,6 +134,7 @@ impl WorkspaceTab {
             || matches!(&self.content, TabContent::Products(products) if products.owns_focus(focused))
             || matches!(&self.content, TabContent::Catalog(catalog) if catalog.owns_focus(focused))
             || matches!(&self.content, TabContent::Receipt { editor, .. } if editor.owns_focus(focused))
+            || matches!(&self.content, TabContent::Sales(editor) if editor.owns_focus(focused))
             || self
                 .lines(workspace)
                 .is_some_and(|lines| sample_entry::owns_focus(self.widget_id(), lines, focused))
@@ -157,14 +159,14 @@ impl WorkspaceTab {
     pub fn sample_confirmations(&self) -> usize {
         match &self.content {
             TabContent::Receipt { sample, .. } => sample.confirmations,
-            TabContent::Placeholder | TabContent::Products(_) | TabContent::Catalog(_) => 0,
+            TabContent::Products(_) | TabContent::Catalog(_) | TabContent::Sales(_) => 0,
         }
     }
 
     pub fn window_action_count(&self) -> usize {
         match &self.content {
             TabContent::Receipt { sample, .. } => sample.action_count,
-            TabContent::Placeholder | TabContent::Products(_) | TabContent::Catalog(_) => 0,
+            TabContent::Products(_) | TabContent::Catalog(_) | TabContent::Sales(_) => 0,
         }
     }
 }
@@ -198,16 +200,22 @@ impl Dock {
         workspace: &mut Workspace,
         feature: Feature,
         native_receipts: bool,
+        native_sales: bool,
     ) {
-        let (id, draft) = if feature == Feature::Receipt {
-            let (id, draft) = if native_receipts {
-                workspace.new_receipt_document()
-            } else {
-                workspace.new_receipt()
-            };
-            (id, Some(draft))
-        } else {
-            (workspace.open_tab(None).expect("new tab"), None)
+        let (id, draft) = match feature {
+            Feature::Receipt => {
+                let (tab, draft) = if native_receipts {
+                    workspace.new_receipt_document()
+                } else {
+                    workspace.new_receipt()
+                };
+                (tab, Some(draft))
+            }
+            Feature::Sales if native_sales => {
+                let (tab, draft) = workspace.new_sales_document();
+                (tab, Some(draft))
+            }
+            _ => (workspace.open_tab(None).expect("new tab"), None),
         };
         self.push(TabDescriptor { id, feature, draft });
     }
@@ -215,10 +223,12 @@ impl Dock {
     pub(crate) fn reopen(&mut self, workspace: &mut Workspace, draft: DraftId) {
         if let Some(id) = workspace.tab_for_draft(draft) {
             self.activate(id);
-        } else if let Some(id) = workspace.open_tab(Some(draft)) {
+        } else if let Some(feature) = feature_of_draft(workspace, draft)
+            && let Some(id) = workspace.open_tab(Some(draft))
+        {
             self.push(TabDescriptor {
                 id,
-                feature: Feature::Receipt,
+                feature,
                 draft: Some(draft),
             });
         }
@@ -373,6 +383,7 @@ impl Dock {
         workspace: &mut Workspace,
         network: Option<&FeatureNetwork>,
         receipts: Option<&ReceiptWiring>,
+        sales: Option<&SalesWiring>,
     ) {
         let previous = self.active_tab().map(WorkspaceTab::id);
         DockArea::new(&mut self.state)
@@ -384,6 +395,7 @@ impl Dock {
                     workspace,
                     network,
                     receipts,
+                    sales,
                 },
             );
         if self.active_tab().map(WorkspaceTab::id) != previous {
@@ -417,6 +429,7 @@ struct WorkspaceViewer<'a> {
     workspace: &'a mut Workspace,
     network: Option<&'a FeatureNetwork>,
     receipts: Option<&'a ReceiptWiring>,
+    sales: Option<&'a SalesWiring>,
 }
 
 impl TabViewer for WorkspaceViewer<'_> {
@@ -438,15 +451,48 @@ impl TabViewer for WorkspaceViewer<'_> {
         let id = self.id(tab);
         let lines = tab.lines(self.workspace).map(<[DraftLine]>::to_vec);
         let control = match &mut tab.content {
-            TabContent::Placeholder => {
-                let status = ui.add(
-                    egui::Label::new("Tính năng đang được chuẩn bị.")
-                        .sense(egui::Sense::focusable_noninteractive()),
-                );
-                if restore {
-                    status.request_focus();
+            TabContent::Sales(editor) => {
+                if let Some(wiring) = self.sales
+                    && let Some((draft, original)) = self.workspace.sales_by_tab(tab.id)
+                {
+                    let mut sale = original.clone();
+                    let stored = saved_snapshot(self.workspace, draft);
+                    let executor = self.network.map(|network| SalesExecutor {
+                        network,
+                        wiring,
+                        tab: tab.id,
+                    });
+                    let services = executor.as_ref().map(SalesExecutor::services);
+                    let control = egui::ScrollArea::vertical()
+                        .id_salt(id.with("sales-editor"))
+                        .show(ui, |ui| {
+                            editor.show(
+                                ui,
+                                id,
+                                restore,
+                                SalesEditorInput {
+                                    sale: &mut sale,
+                                    stored: stored.as_ref(),
+                                    services: services.as_ref(),
+                                },
+                            )
+                        })
+                        .inner;
+                    if sale != *original {
+                        self.workspace
+                            .update(Message::EditSales(tab.id, Box::new(sale)));
+                    }
+                    control
+                } else {
+                    let status = ui.add(
+                        egui::Label::new("Mở phiếu bán mới từ menu Tính năng.")
+                            .sense(egui::Sense::focusable_noninteractive()),
+                    );
+                    if restore {
+                        status.request_focus();
+                    }
+                    status.id
                 }
-                status.id
             }
             TabContent::Products(products) => {
                 let services = self.network.map(|runtime| runtime.product_services(tab.id));
@@ -467,20 +513,7 @@ impl TabViewer for WorkspaceViewer<'_> {
                     self.workspace.upgrade_receipt_for_tab(tab.id);
                     if let Some((draft, original)) = self.workspace.receipt_by_tab(tab.id) {
                         let mut receipt = original.clone();
-                        let stored = self
-                            .workspace
-                            .revision(draft)
-                            .filter(|revision| *revision > 0)
-                            .filter(|_| {
-                                !self.workspace.is_dirty(draft)
-                                    && self.workspace.draft_status(draft) == Some(&Status::Ready)
-                            })
-                            .and_then(|revision| {
-                                self.workspace
-                                    .draft(draft)
-                                    .cloned()
-                                    .map(|draft| StoredDraft { draft, revision })
-                            });
+                        let stored = saved_snapshot(self.workspace, draft);
                         let executor = self.network.map(|network| ReceiptExecutor {
                             network,
                             wiring,
@@ -635,11 +668,29 @@ fn first_active(pane: &Pane) -> TabId {
     }
 }
 
+fn feature_of_draft(workspace: &Workspace, id: DraftId) -> Option<Feature> {
+    Some(match &workspace.draft(id)?.body {
+        DraftBody::Receipt(_) | DraftBody::ReceiptSample(_) => Feature::Receipt,
+        DraftBody::Sales(_) => Feature::Sales,
+    })
+}
+
+fn saved_snapshot(workspace: &Workspace, id: DraftId) -> Option<StoredDraft> {
+    let revision = workspace.revision(id).filter(|revision| *revision > 0)?;
+    if workspace.is_dirty(id) || workspace.draft_status(id) != Some(&Status::Ready) {
+        return None;
+    }
+    Some(StoredDraft {
+        draft: workspace.draft(id)?.clone(),
+        revision,
+    })
+}
+
 fn drafts_available(pane: &Pane, workspace: &Workspace) -> bool {
     match pane {
         Pane::Tabs { tabs, .. } => tabs.iter().all(|tab| {
             tab.draft
-                .is_none_or(|draft| workspace.draft(draft).is_some())
+                .is_none_or(|draft| feature_of_draft(workspace, draft) == Some(tab.feature))
         }),
         Pane::Split { first, second, .. } => {
             drafts_available(first, workspace) && drafts_available(second, workspace)

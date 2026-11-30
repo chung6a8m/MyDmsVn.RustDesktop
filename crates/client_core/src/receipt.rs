@@ -5,8 +5,8 @@ use uuid::Uuid;
 
 use crate::drafts::{DraftLine, LineId};
 
-const SCALE: u128 = 10_000;
-const MAX_AMOUNT: u128 = 10_u128.pow(28) - 1;
+pub(crate) const SCALE: u128 = 10_000;
+pub(crate) const MAX_AMOUNT: u128 = 10_u128.pow(28) - 1;
 pub const MAX_RECEIPT_LINES: usize = 200;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -362,11 +362,11 @@ fn reference_id(value: Option<&ReceiptReference>) -> Option<i32> {
     value.map(|value| value.id).filter(|id| *id > 0)
 }
 
-fn valid_note(note: Option<&str>) -> bool {
+pub(crate) fn valid_note(note: Option<&str>) -> bool {
     note.is_none_or(|text| !text.contains('\0') && text.encode_utf16().count() <= 1000)
 }
 
-fn decimal(text: &str, whole_digits: usize, positive: bool) -> Option<u128> {
+pub(crate) fn decimal(text: &str, whole_digits: usize, positive: bool) -> Option<u128> {
     if text.len() > 64 {
         return None;
     }
@@ -399,7 +399,7 @@ fn decimal(text: &str, whole_digits: usize, positive: bool) -> Option<u128> {
     (!positive || amount != 0).then_some(amount)
 }
 
-fn fixed_four(value: u128) -> String {
+pub(crate) fn fixed_four(value: u128) -> String {
     format!("{}.{:04}", value / SCALE, value % SCALE)
 }
 
@@ -415,7 +415,7 @@ fn parts_date(text: &str) -> Option<(u16, u16, u16)> {
     ))
 }
 
-fn valid_date(text: &str) -> bool {
+pub(crate) fn valid_date(text: &str) -> bool {
     calendar_date(text) && text != "0001-01-01"
 }
 
@@ -442,7 +442,7 @@ fn digits(value: &[u8]) -> Option<u16> {
     })
 }
 
-fn valid_utc(text: &str) -> bool {
+pub(crate) fn valid_utc(text: &str) -> bool {
     let Some((date, time)) = text.strip_suffix('Z').and_then(|text| text.split_once('T')) else {
         return false;
     };
@@ -462,7 +462,7 @@ fn valid_utc(text: &str) -> bool {
         })
 }
 
-fn valid_version(value: &str) -> bool {
+pub(crate) fn valid_version(value: &str) -> bool {
     let bytes = value.as_bytes();
     bytes.len() == 12
         && bytes[11] == b'='
@@ -472,6 +472,6 @@ fn valid_version(value: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/'))
 }
 
-fn is_operation_id(id: Uuid) -> bool {
+pub(crate) fn is_operation_id(id: Uuid) -> bool {
     id.get_version_num() == 4 && id.get_variant() == uuid::Variant::RFC4122
 }

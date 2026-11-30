@@ -71,7 +71,9 @@ impl Pane {
                         (1..=u64::MAX / 2).contains(&tab.id.get())
                             && ids.insert(tab.id)
                             && match (tab.feature, tab.draft) {
-                                (Feature::Receipt, Some(draft)) => drafts.insert(draft),
+                                (Feature::Receipt | Feature::Sales, Some(draft)) => {
+                                    drafts.insert(draft)
+                                }
                                 (Feature::Receipt, None) | (_, Some(_)) => false,
                                 _ => true,
                             }
