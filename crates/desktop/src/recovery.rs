@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::Arc};
 
 use api_client::transport::{Delivery, RequestFailure};
 use client_core::{
@@ -6,11 +6,15 @@ use client_core::{
     recovery::{DispatchPermit, Fence, PendingWrite, PreparedWrite, ReleasePermit},
 };
 
-use crate::storage::pending::{PendingStore, ReleaseResult, Reservation};
+use crate::{
+    receipt_workflow::DraftSettlement,
+    storage::pending::{PendingStore, ReleaseResult, Reservation},
+};
 
 #[derive(Clone)]
 pub struct WriteGate {
     path: PathBuf,
+    on_reserved: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 #[derive(Debug)]
@@ -18,6 +22,7 @@ pub struct StoreUnavailable;
 
 pub enum Attempt<T> {
     Acknowledged(T),
+    DraftAcknowledged(T, DraftSettlement),
     NotSent(Option<RequestFailure>),
     Uncertain(Option<RequestFailure>),
 }
@@ -45,7 +50,20 @@ pub enum DispatchResult<T> {
 
 impl WriteGate {
     pub fn new(path: PathBuf) -> Self {
-        Self { path }
+        Self {
+            path,
+            on_reserved: None,
+        }
+    }
+
+    pub(crate) fn with_reservation_notice(
+        &self,
+        handler: impl Fn() + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            path: self.path.clone(),
+            on_reserved: Some(Arc::new(handler)),
+        }
     }
 
     pub async fn inspect(&self, scope: Option<Scope>) -> Result<Fence, StoreUnavailable> {
@@ -60,6 +78,27 @@ impl WriteGate {
     }
 
     pub async fn release(
+        &self,
+        evidence: ReleasePermit,
+    ) -> Result<ReleaseResult, StoreUnavailable> {
+        if evidence.record().draft_id().is_some() {
+            return Err(StoreUnavailable);
+        }
+        self.release_pending(evidence).await
+    }
+
+    pub(crate) async fn release_settled(
+        &self,
+        evidence: ReleasePermit,
+        settlement: DraftSettlement,
+    ) -> Result<ReleaseResult, StoreUnavailable> {
+        if !settlement.matches(evidence.record()) {
+            return Err(StoreUnavailable);
+        }
+        self.release_pending(evidence).await
+    }
+
+    async fn release_pending(
         &self,
         evidence: ReleasePermit,
     ) -> Result<ReleaseResult, StoreUnavailable> {
@@ -90,30 +129,36 @@ impl WriteGate {
             Ok(Ok(Reservation::Fenced)) => return DispatchResult::Fenced,
             _ => return DispatchResult::Unavailable,
         };
+        if let Some(notice) = &self.on_reserved {
+            notice();
+        }
         let record = Box::new(permit.record().clone());
-        match send(&permit).await {
-            Attempt::Acknowledged(result) => {
-                if record.draft_id().is_none()
-                    && let Some(evidence) = permit.acknowledged(record.scope())
-                    && matches!(self.release(evidence).await, Ok(ReleaseResult::Released))
-                {
-                    return DispatchResult::Acknowledged(result);
-                }
-                DispatchResult::Uncertain {
-                    record,
-                    error: None,
-                }
-            }
+        let (result, settlement) = match send(&permit).await {
+            Attempt::Acknowledged(result) => (result, None),
+            Attempt::DraftAcknowledged(result, settlement) => (result, Some(settlement)),
             Attempt::NotSent(error) => {
                 if matches!(
-                    self.release(permit.not_sent()).await,
+                    self.release_pending(permit.not_sent()).await,
                     Ok(ReleaseResult::Released)
                 ) {
                     return DispatchResult::NotSent(error);
                 }
-                DispatchResult::Uncertain { record, error }
+                return DispatchResult::Uncertain { record, error };
             }
-            Attempt::Uncertain(error) => DispatchResult::Uncertain { record, error },
+            Attempt::Uncertain(error) => return DispatchResult::Uncertain { record, error },
+        };
+        if let Some(evidence) = permit.acknowledged(record.scope()) {
+            let released = match settlement {
+                Some(settlement) => self.release_settled(evidence, settlement).await,
+                None => self.release(evidence).await,
+            };
+            if matches!(released, Ok(ReleaseResult::Released)) {
+                return DispatchResult::Acknowledged(result);
+            }
+        }
+        DispatchResult::Uncertain {
+            record,
+            error: None,
         }
     }
 }

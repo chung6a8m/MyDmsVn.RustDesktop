@@ -21,7 +21,9 @@ fn authenticated() -> Workspace {
 }
 
 fn lines(draft: &Draft) -> Vec<DraftLine> {
-    let DraftBody::ReceiptSample(lines) = &draft.body;
+    let DraftBody::ReceiptSample(lines) = &draft.body else {
+        panic!("legacy receipt sample")
+    };
     lines.clone()
 }
 

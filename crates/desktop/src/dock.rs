@@ -1,7 +1,7 @@
 use client_core::{
     catalog::ReferenceCatalog,
-    drafts::{DraftBody, DraftId, DraftLine},
-    workspace::{Message, Workspace},
+    drafts::{DraftBody, DraftId, DraftLine, StoredDraft},
+    workspace::{Message, Status, Workspace},
 };
 use egui::{Id, Ui, WidgetText};
 use egui_dock::{
@@ -14,6 +14,7 @@ use crate::{
     catalog_ui::CatalogUi,
     network_admission::FeatureNetwork,
     products_ui::ProductUi,
+    receipt_ui::{ReceiptEditorInput, ReceiptExecutor, ReceiptUi, ReceiptWiring},
     sample_entry::{self, SampleEntry},
     storage::layout::{Layout, Pane, TabDescriptor},
 };
@@ -51,7 +52,10 @@ impl Feature {
 
 enum TabContent {
     Placeholder,
-    SampleEntry(SampleEntry),
+    Receipt {
+        sample: SampleEntry,
+        editor: Box<ReceiptUi>,
+    },
     Products(Box<ProductUi>),
     Catalog(Box<CatalogUi>),
 }
@@ -92,7 +96,10 @@ impl WorkspaceTab {
             draft: descriptor.draft,
             session_generation,
             content: match descriptor.feature {
-                Feature::Receipt => TabContent::SampleEntry(SampleEntry::default()),
+                Feature::Receipt => TabContent::Receipt {
+                    sample: SampleEntry::default(),
+                    editor: Box::default(),
+                },
                 Feature::Products => TabContent::Products(Box::default()),
                 Feature::Warehouses => {
                     TabContent::Catalog(Box::new(CatalogUi::new(ReferenceCatalog::Warehouse)))
@@ -117,6 +124,7 @@ impl WorkspaceTab {
     fn lines<'a>(&self, workspace: &'a Workspace) -> Option<&'a [DraftLine]> {
         match &workspace.draft(self.draft?)?.body {
             DraftBody::ReceiptSample(lines) => Some(lines),
+            DraftBody::Receipt(_) => None,
         }
     }
 
@@ -124,6 +132,7 @@ impl WorkspaceTab {
         self.control == Some(focused)
             || matches!(&self.content, TabContent::Products(products) if products.owns_focus(focused))
             || matches!(&self.content, TabContent::Catalog(catalog) if catalog.owns_focus(focused))
+            || matches!(&self.content, TabContent::Receipt { editor, .. } if editor.owns_focus(focused))
             || self
                 .lines(workspace)
                 .is_some_and(|lines| sample_entry::owns_focus(self.widget_id(), lines, focused))
@@ -147,14 +156,14 @@ impl WorkspaceTab {
 
     pub fn sample_confirmations(&self) -> usize {
         match &self.content {
-            TabContent::SampleEntry(entry) => entry.confirmations,
+            TabContent::Receipt { sample, .. } => sample.confirmations,
             TabContent::Placeholder | TabContent::Products(_) | TabContent::Catalog(_) => 0,
         }
     }
 
     pub fn window_action_count(&self) -> usize {
         match &self.content {
-            TabContent::SampleEntry(entry) => entry.action_count,
+            TabContent::Receipt { sample, .. } => sample.action_count,
             TabContent::Placeholder | TabContent::Products(_) | TabContent::Catalog(_) => 0,
         }
     }
@@ -184,9 +193,18 @@ impl Dock {
         }
     }
 
-    pub(crate) fn open(&mut self, workspace: &mut Workspace, feature: Feature) {
+    pub(crate) fn open(
+        &mut self,
+        workspace: &mut Workspace,
+        feature: Feature,
+        native_receipts: bool,
+    ) {
         let (id, draft) = if feature == Feature::Receipt {
-            let (id, draft) = workspace.new_receipt();
+            let (id, draft) = if native_receipts {
+                workspace.new_receipt_document()
+            } else {
+                workspace.new_receipt()
+            };
             (id, Some(draft))
         } else {
             (workspace.open_tab(None).expect("new tab"), None)
@@ -354,6 +372,7 @@ impl Dock {
         ui: &mut Ui,
         workspace: &mut Workspace,
         network: Option<&FeatureNetwork>,
+        receipts: Option<&ReceiptWiring>,
     ) {
         let previous = self.active_tab().map(WorkspaceTab::id);
         DockArea::new(&mut self.state)
@@ -364,6 +383,7 @@ impl Dock {
                     restore_focus: &mut self.restore_focus,
                     workspace,
                     network,
+                    receipts,
                 },
             );
         if self.active_tab().map(WorkspaceTab::id) != previous {
@@ -396,6 +416,7 @@ struct WorkspaceViewer<'a> {
     restore_focus: &'a mut Option<TabId>,
     workspace: &'a mut Workspace,
     network: Option<&'a FeatureNetwork>,
+    receipts: Option<&'a ReceiptWiring>,
 }
 
 impl TabViewer for WorkspaceViewer<'_> {
@@ -441,9 +462,56 @@ impl TabViewer for WorkspaceViewer<'_> {
                     .show(ui, |ui| catalog.show(ui, id, restore, services.as_ref()))
                     .inner
             }
-            TabContent::SampleEntry(entry) => {
+            TabContent::Receipt { sample, editor } => {
+                if let Some(wiring) = self.receipts {
+                    self.workspace.upgrade_receipt_for_tab(tab.id);
+                    if let Some((draft, original)) = self.workspace.receipt_by_tab(tab.id) {
+                        let mut receipt = original.clone();
+                        let stored = self
+                            .workspace
+                            .revision(draft)
+                            .filter(|revision| *revision > 0)
+                            .filter(|_| {
+                                !self.workspace.is_dirty(draft)
+                                    && self.workspace.draft_status(draft) == Some(&Status::Ready)
+                            })
+                            .and_then(|revision| {
+                                self.workspace
+                                    .draft(draft)
+                                    .cloned()
+                                    .map(|draft| StoredDraft { draft, revision })
+                            });
+                        let executor = self.network.map(|network| ReceiptExecutor {
+                            network,
+                            wiring,
+                            tab: tab.id,
+                        });
+                        let services = executor.as_ref().map(ReceiptExecutor::services);
+                        let control = egui::ScrollArea::vertical()
+                            .id_salt(id.with("receipt-editor"))
+                            .show(ui, |ui| {
+                                editor.show(
+                                    ui,
+                                    id,
+                                    restore,
+                                    ReceiptEditorInput {
+                                        receipt: &mut receipt,
+                                        stored: stored.as_ref(),
+                                        services: services.as_ref(),
+                                    },
+                                )
+                            })
+                            .inner;
+                        if receipt != *original {
+                            self.workspace
+                                .update(Message::EditReceipt(tab.id, Box::new(receipt)));
+                        }
+                        tab.control = Some(control);
+                        return;
+                    }
+                }
                 let mut lines = lines.expect("open Receipt has a draft");
-                let action = entry.show(ui, id, restore, &mut lines);
+                let action = sample.show(ui, id, restore, &mut lines);
                 self.workspace.update(Message::EditLines(tab.id, lines));
                 action
             }

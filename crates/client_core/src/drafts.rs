@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 use uuid::Uuid;
 
+use crate::receipt::ReceiptDraft;
+
 /// Identity from an authenticated API origin and verified deployment context.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct Scope {
@@ -67,6 +69,7 @@ pub struct LineId(pub u64);
 #[serde(rename_all = "snake_case", tag = "kind", content = "data")]
 pub enum DraftBody {
     ReceiptSample(Vec<DraftLine>),
+    Receipt(Box<ReceiptDraft>),
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -82,6 +85,13 @@ pub struct Draft {
 }
 
 impl Draft {
+    pub fn receipt() -> Self {
+        Self {
+            id: DraftId(Uuid::new_v4()),
+            body: DraftBody::Receipt(Box::default()),
+        }
+    }
+
     pub fn receipt_sample() -> Self {
         Self {
             id: DraftId(Uuid::new_v4()),
@@ -97,12 +107,14 @@ impl Draft {
     }
 
     pub fn is_valid(&self) -> bool {
-        let DraftBody::ReceiptSample(lines) = &self.body;
-        let ids: HashSet<_> = lines.iter().map(|line| line.id).collect();
         !self.id.0.is_nil()
-            && !lines.is_empty()
-            && ids.len() == lines.len()
-            && !ids.contains(&LineId(0))
+            && match &self.body {
+                DraftBody::ReceiptSample(lines) => {
+                    let ids: HashSet<_> = lines.iter().map(|line| line.id).collect();
+                    !lines.is_empty() && ids.len() == lines.len() && !ids.contains(&LineId(0))
+                }
+                DraftBody::Receipt(receipt) => receipt.is_valid_for_storage(),
+            }
     }
 }
 

@@ -26,31 +26,25 @@ pub(crate) struct BusinessGrid {
 
 impl BusinessGrid {
     pub(crate) fn advance(&mut self, rows: &[DraftLine], from: Cell) {
-        if let Some(cell) = adjacent(rows, from, false) {
-            self.selected = Some(cell);
-            self.focus_pending = true;
-        }
+        let lines: Vec<_> = rows.iter().map(|row| row.id).collect();
+        self.advance_lines(&lines, from);
     }
 
-    pub(crate) fn show(
+    pub(crate) fn keyboard(
         &mut self,
         ui: &mut Ui,
         id: Id,
-        rows: &mut [DraftLine],
+        lines: &[LineId],
         restore_focus: bool,
-    ) -> Option<CellCommand> {
-        let Some(first) = rows.first() else {
+    ) -> (Option<CellCommand>, Option<Cell>) {
+        let Some(first) = lines.first() else {
             self.selected = None;
             self.composing = None;
-            ui.label("Không có dòng.");
-            return None;
+            return (None, None);
         };
-        if !self
-            .selected
-            .is_some_and(|cell| row_index(rows, cell).is_some())
-        {
+        if !self.selected.is_some_and(|cell| lines.contains(&cell.line)) {
             self.selected = Some(Cell {
-                line: first.id,
+                line: *first,
                 column: 0,
             });
         }
@@ -108,7 +102,7 @@ impl BusinessGrid {
                         }
                         (Key::Tab, Modifiers::NONE | Modifiers::SHIFT) if is_focused => {
                             if !ime_frame {
-                                if let Some(next) = adjacent(rows, selected, modifiers.shift) {
+                                if let Some(next) = adjacent(lines, selected, modifiers.shift) {
                                     self.selected = Some(next);
                                     self.focus_pending = true;
                                 } else {
@@ -133,6 +127,37 @@ impl BusinessGrid {
         let pending = std::mem::take(&mut self.focus_pending);
         let request_focus = restore_focus || pending;
         let requested_cell = self.selected.filter(|_| request_focus);
+        (command, requested_cell)
+    }
+
+    pub(crate) fn select(&mut self, cell: Cell) {
+        self.selected = Some(cell);
+    }
+
+    pub(crate) fn focus(&mut self, cell: Cell) {
+        self.selected = Some(cell);
+        self.focus_pending = true;
+    }
+
+    pub(crate) fn advance_lines(&mut self, lines: &[LineId], from: Cell) {
+        if let Some(cell) = adjacent(lines, from, false) {
+            self.focus(cell);
+        }
+    }
+
+    pub(crate) fn show(
+        &mut self,
+        ui: &mut Ui,
+        id: Id,
+        rows: &mut [DraftLine],
+        restore_focus: bool,
+    ) -> Option<CellCommand> {
+        let lines: Vec<_> = rows.iter().map(|row| row.id).collect();
+        if lines.is_empty() {
+            ui.label("Không có dòng.");
+        }
+        let (command, requested_cell) = self.keyboard(ui, id, &lines, restore_focus);
+        let request_focus = requested_cell.is_some();
         let widths = (ui.available_width() * 0.33).clamp(70.0, 160.0);
         let mut table = TableBuilder::new(ui)
             .id_salt(id)
@@ -210,16 +235,16 @@ fn row_index(rows: &[DraftLine], cell: Cell) -> Option<usize> {
     rows.iter().position(|row| row.id == cell.line)
 }
 
-fn adjacent(rows: &[DraftLine], cell: Cell, backwards: bool) -> Option<Cell> {
+fn adjacent(lines: &[LineId], cell: Cell, backwards: bool) -> Option<Cell> {
     let count = COLUMN_LABELS.len();
-    let current = row_index(rows, cell)? * count + cell.column;
+    let current = lines.iter().position(|line| *line == cell.line)? * count + cell.column;
     let next = if backwards {
         current.checked_sub(1)?
     } else {
         current + 1
     };
     Some(Cell {
-        line: rows.get(next / count)?.id,
+        line: *lines.get(next / count)?,
         column: next % count,
     })
 }

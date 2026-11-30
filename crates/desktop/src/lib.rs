@@ -4,6 +4,8 @@ mod catalog_ui;
 pub mod dock;
 mod network_admission;
 mod products_ui;
+mod receipt_ui;
+pub mod receipt_workflow;
 pub mod recovery;
 mod recovery_ui;
 mod sample_entry;

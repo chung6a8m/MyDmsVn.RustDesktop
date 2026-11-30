@@ -9,13 +9,13 @@ use std::{
 use api_client::{
     auth::{Phase, ProtectedRequest, SessionClient},
     catalog::{Customer, Warehouse, customers, warehouses},
-    dto::Product,
-    products,
+    dto::{Product, ReceiptDetail},
+    products, receipt,
     web4::{self, OriginalOutcome, RecoveryResult},
     web5::{self, TerminalEvidence},
 };
 use client_core::{
-    drafts::Scope,
+    drafts::{Scope, StoredDraft},
     recovery::{AuthorizedBaseline, Fence, OperationKind, PendingWrite, RecoveryProtocol},
 };
 use egui::{Context, Ui};
@@ -23,7 +23,8 @@ use serde_json::Value;
 use tokio::{runtime::Handle, sync::oneshot};
 
 use crate::{
-    network_admission::CatalogWriteAccess, recovery::WriteGate, storage::pending::ReleaseResult,
+    network_admission::CatalogWriteAccess, receipt_workflow::ReceiptWorkflow, recovery::WriteGate,
+    storage::pending::ReleaseResult,
 };
 
 #[derive(Clone)]
@@ -63,6 +64,7 @@ enum Event {
         evidence: Option<ReviewEvidence>,
         released: bool,
         document: Option<String>,
+        receipt_update: Option<Box<StoredDraft>>,
     },
 }
 
@@ -86,6 +88,8 @@ pub(crate) struct RecoveryUi {
     evidence: Option<ReviewEvidence>,
     pending: Option<oneshot::Receiver<Event>>,
     api: Option<CurrentApi>,
+    receipts: Option<ReceiptWorkflow>,
+    receipt_update: Option<Box<StoredDraft>>,
     write_revision: Arc<AtomicU64>,
     observed_write_revision: u64,
 }
@@ -107,9 +111,19 @@ impl RecoveryUi {
             evidence: None,
             pending: None,
             api: None,
+            receipts: None,
+            receipt_update: None,
             write_revision: Arc::new(AtomicU64::new(0)),
             observed_write_revision: 0,
         }
+    }
+
+    pub(crate) fn set_receipts(&mut self, workflow: ReceiptWorkflow) {
+        self.receipts = Some(workflow);
+    }
+
+    pub(crate) fn take_receipt_update(&mut self) -> Option<StoredDraft> {
+        self.receipt_update.take().map(|stored| *stored)
     }
 
     pub(crate) fn sync(&mut self, scope: Option<Scope>, api: Option<CurrentApi>) {
@@ -125,6 +139,7 @@ impl RecoveryUi {
             self.message.clear();
             self.document = None;
             self.evidence = None;
+            self.receipt_update = None;
             self.pending = None;
             self.observed_write_revision = self.write_revision.load(Ordering::Acquire);
             self.inspect();
@@ -201,10 +216,12 @@ impl RecoveryUi {
                 evidence,
                 released,
                 document,
+                receipt_update,
             } => {
                 self.message = message;
                 self.evidence = evidence;
                 self.document = document;
+                self.receipt_update = receipt_update;
                 if released {
                     self.fence = Some(Fence::Clear);
                 }
@@ -298,19 +315,22 @@ impl RecoveryUi {
             return;
         };
         let gate = self.gate.clone();
+        let receipts = self.receipts.clone();
         if ui
             .add_enabled(!working, egui::Button::new("Kiểm tra kết quả trên máy chủ"))
             .clicked()
         {
             self.evidence = None;
             self.message.clear();
-            self.start(async move { check(gate, api, record).await });
+            self.start(async move { check(gate, receipts, api, record).await });
             return;
         }
 
         let action_label = match self.evidence {
             Some(ReviewEvidence::Certificate(_)) => "Tải dữ liệu hiện hành",
-            Some(ReviewEvidence::Baseline(_, _)) if record.draft_id().is_some() => {
+            Some(ReviewEvidence::Baseline(_, _))
+                if record.draft_id().is_some() && receipts.is_none() =>
+            {
                 ui.label("Cần cập nhật bản nháp từ dữ liệu này trước khi cho phép ghi tiếp.");
                 return;
             }
@@ -328,7 +348,9 @@ impl RecoveryUi {
                 self.start(async move { load_baseline(api, record, terminal).await });
             }
             Some(ReviewEvidence::Baseline(terminal, baseline)) => {
-                self.start(async move { confirm(gate, api, record, terminal, baseline).await });
+                self.start(async move {
+                    confirm(gate, receipts, api, record, terminal, baseline).await
+                });
             }
             None => {}
         }
@@ -341,6 +363,7 @@ fn progress(message: impl Into<String>, evidence: Option<ReviewEvidence>, releas
         evidence,
         released,
         document: None,
+        receipt_update: None,
     }
 }
 
@@ -354,7 +377,12 @@ fn show_data(ui: &mut Ui, title: &'static str, data: &str) {
     });
 }
 
-async fn check(gate: WriteGate, api: CurrentApi, record: PendingWrite) -> Event {
+async fn check(
+    gate: WriteGate,
+    receipts: Option<ReceiptWorkflow>,
+    api: CurrentApi,
+    record: PendingWrite,
+) -> Event {
     let result = match record.protocol() {
         RecoveryProtocol::Web4 => web4::status(&api.client, api.generation, &record).await,
         RecoveryProtocol::Web5 => web5::resolve(&api.client, api.generation, &record).await,
@@ -374,11 +402,19 @@ async fn check(gate: WriteGate, api: CurrentApi, record: PendingWrite) -> Event 
         RecoveryResult::Committed(result) => {
             let (outcome, permit) = result.into_parts();
             let id = outcome.document_id();
-            // A linked local editor must persist its new baseline before a new
-            // mutation can be admitted against that draft.
-            let released = record.draft_id().is_none()
-                && api.is_current()
-                && matches!(gate.release(permit).await, Ok(ReleaseResult::Released));
+            let mut receipt_update = None;
+            let released = if record.draft_id().is_none() {
+                api.is_current()
+                    && matches!(gate.release(permit).await, Ok(ReleaseResult::Released))
+            } else if let Some(receipts) = receipts {
+                receipt_update = receipts
+                    .recover_committed(&gate, &api.client, api.generation, &outcome, permit)
+                    .await
+                    .map(Box::new);
+                receipt_update.is_some()
+            } else {
+                false
+            };
             let message = if released {
                 format!("COMMITTED · Đã đối soát kết quả của chứng từ {id}.")
             } else {
@@ -396,6 +432,7 @@ async fn check(gate: WriteGate, api: CurrentApi, record: PendingWrite) -> Event 
                 evidence: None,
                 released,
                 document,
+                receipt_update,
             }
         }
         RecoveryResult::NotExecuted(terminal) => progress(
@@ -616,28 +653,41 @@ fn observed_identities(items: &[Value], id: &str, name: &str) -> String {
 
 async fn fetch_baseline(api: &CurrentApi, record: &PendingWrite) -> Option<Value> {
     let kind = record.journal_kind()?;
-    let root = match kind {
-        OperationKind::ReceiptCreate
-        | OperationKind::ReceiptUpdate
-        | OperationKind::ReceiptPost => "/api/v1/goods-receipts",
-        _ => "/api/v1/sales-receipts",
-    };
+    if matches!(
+        kind,
+        OperationKind::ReceiptCreate | OperationKind::ReceiptUpdate | OperationKind::ReceiptPost
+    ) {
+        let data = if let Some(id) = record.target_id() {
+            let receipt = receipt::get(&api.client, api.generation, &api.scope, id)
+                .await
+                .ok()?;
+            serde_json::to_value(receipt).ok()?
+        } else {
+            let receipts = receipt::list(
+                &api.client,
+                api.generation,
+                &api.scope,
+                receipt::ReceiptListQuery {
+                    page_size: 1,
+                    ..Default::default()
+                },
+            )
+            .await
+            .ok()?;
+            serde_json::to_value(receipts).ok()?
+        };
+        return api.is_current().then_some(data);
+    }
+    let root = "/api/v1/sales-receipts";
     let target = record.target_id();
     let route = if let Some(id) = target {
         format!("{root}/{id}")
-    } else if kind == OperationKind::ReceiptCreate {
-        format!("{root}?pageNumber=1&pageSize=1")
     } else {
         format!("{root}?pageSize=1")
     };
     let data = api.object(&route).await?;
     let matches_target = if let Some(id) = target {
-        let field = if root.ends_with("goods-receipts") {
-            "receiptId"
-        } else {
-            "saleId"
-        };
-        data[field].as_str() == Some(id.to_string().as_str())
+        data["saleId"].as_str() == Some(id.to_string().as_str())
     } else {
         data["items"].is_array()
     };
@@ -673,6 +723,7 @@ async fn load_baseline(api: CurrentApi, record: PendingWrite, terminal: Terminal
 
 async fn confirm(
     gate: WriteGate,
+    receipts: Option<ReceiptWorkflow>,
     api: CurrentApi,
     record: PendingWrite,
     reviewed: TerminalEvidence,
@@ -685,9 +736,6 @@ async fn confirm(
             false,
         )
     };
-    if record.draft_id().is_some() {
-        return retry();
-    }
     let RecoveryResult::NotExecuted(terminal) =
         web5::resolve(&api.client, api.generation, &record).await
     else {
@@ -714,12 +762,39 @@ async fn confirm(
     }) else {
         return retry();
     };
-    if !api.is_current() || !matches!(gate.release(permit).await, Ok(ReleaseResult::Released)) {
+    if !api.is_current() {
         return retry();
     }
-    progress(
-        "Đã xác nhận ý định cũ chưa thực hiện. Bản nháp được giữ để bạn xem lại và gửi theo thao tác mới.",
-        None,
-        true,
-    )
+    let receipt_update = if record.draft_id().is_some() {
+        let Some(receipts) = receipts else {
+            return retry();
+        };
+        let detail: Option<ReceiptDetail> = if record.target_id().is_some() {
+            let Ok(detail) = serde_json::from_value(fresh_data) else {
+                return retry();
+            };
+            Some(detail)
+        } else {
+            None
+        };
+        let Some(settled) = receipts
+            .recover_not_executed(&gate, &api.client, api.generation, permit, detail.as_ref())
+            .await
+        else {
+            return retry();
+        };
+        Some(Box::new(settled))
+    } else {
+        if !matches!(gate.release(permit).await, Ok(ReleaseResult::Released)) {
+            return retry();
+        }
+        None
+    };
+    Event::Progress {
+        message: "Đã xác nhận ý định cũ chưa thực hiện. Bản nháp được giữ để bạn xem lại và gửi theo thao tác mới.".into(),
+        evidence: None,
+        released: true,
+        document: None,
+        receipt_update,
+    }
 }

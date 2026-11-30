@@ -7,7 +7,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use client_core::workspace::{Context, Effect, Failure, Outcome, Task};
+use client_core::{
+    recovery::Fence,
+    workspace::{Context, Effect, Failure, Outcome, Task},
+};
 use directories::ProjectDirs;
 use tokio::{
     runtime::{Handle, Runtime},
@@ -15,7 +18,7 @@ use tokio::{
     task::JoinHandle,
 };
 
-use self::{drafts::DraftStore, layout::Layout};
+use self::{drafts::DraftStore, layout::Layout, pending::PendingStore};
 
 pub(crate) const CAPACITY: usize = 16;
 
@@ -155,7 +158,15 @@ fn execute(directory: &Path, store: &mut Option<DraftStore>, command: Command) -
                         expected_revision,
                         ..
                     } => store
-                        .delete(scope, *draft, *expected_revision)
+                        .delete_checked(scope, *draft, *expected_revision, || {
+                            match PendingStore::open(&directory.join("pending.sqlite3"))
+                                .and_then(|pending| pending.inspect(Some(scope)))
+                            {
+                                Ok(Fence::Clear | Fence::OtherOwner) => true,
+                                Ok(Fence::Owned(record)) => record.draft_id() != Some(*draft),
+                                Err(_) => false,
+                            }
+                        })
                         .map(|()| Outcome::Deleted),
                 }
                 .map_err(|error| match error {
@@ -190,7 +201,8 @@ fn open_store<'a>(
 #[cfg(test)]
 mod tests {
     use client_core::{
-        drafts::Scope,
+        drafts::{Draft, Scope},
+        recovery::{OperationKind, PendingWrite, RecoveryProtocol},
         workspace::{Message, Workspace},
     };
 
@@ -217,5 +229,60 @@ mod tests {
             enqueue(&tx, Command::Draft(effect)),
             Err(Failure::Unavailable)
         );
+    }
+
+    #[test]
+    fn worker_preserves_the_draft_linked_to_an_unresolved_write() {
+        let directory = tempfile::tempdir().unwrap();
+        let scope = Scope::from_verified_context(
+            "https://example.test",
+            "11111111-2222-4333-8444-555555555555",
+            1,
+        )
+        .unwrap();
+        let linked = Draft::receipt();
+        let other = Draft::receipt();
+        let mut drafts = None;
+        for draft in [&linked, &other] {
+            open_store(directory.path(), &mut drafts)
+                .unwrap()
+                .save(&scope, draft, 0)
+                .unwrap();
+        }
+        let prepared = PendingWrite::journaled(
+            scope.clone(),
+            RecoveryProtocol::Web5,
+            OperationKind::ReceiptCreate,
+            None,
+            "a".repeat(64),
+            Some(linked.id),
+        )
+        .unwrap();
+        PendingStore::open(&directory.path().join("pending.sqlite3"))
+            .unwrap()
+            .reserve(prepared)
+            .unwrap();
+        let mut workspace = Workspace::default();
+        let restore = workspace
+            .update(Message::Session(Some(scope.clone())))
+            .unwrap();
+        let Reply::Restored(task, result, _) =
+            execute(directory.path(), &mut drafts, Command::Draft(restore))
+        else {
+            panic!("expected restore reply");
+        };
+        workspace.update(Message::Completed(task, result));
+
+        let delete = workspace.update(Message::Delete(linked.id)).unwrap();
+        assert!(matches!(
+            execute(directory.path(), &mut drafts, Command::Draft(delete)),
+            Reply::Draft(_, Err(Failure::Storage))
+        ));
+        let delete = workspace.update(Message::Delete(other.id)).unwrap();
+        assert!(matches!(
+            execute(directory.path(), &mut drafts, Command::Draft(delete)),
+            Reply::Draft(_, Ok(Outcome::Deleted))
+        ));
+        assert!(drafts.unwrap().get(&scope, linked.id).unwrap().is_some());
     }
 }

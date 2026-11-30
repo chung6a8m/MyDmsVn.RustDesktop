@@ -17,6 +17,7 @@ use egui_kittest::{Harness, kittest::Queryable};
 use mydmsvn_desktop::{
     app::configure_fonts,
     dock::{Feature, TabId},
+    receipt_workflow::ReceiptWorkflow,
     shell::{Shell, render},
     storage::{
         Command, Reply, Runner, Worker,
@@ -34,7 +35,9 @@ fn scope(actor: i32) -> Scope {
 
 fn receipt(name: &str) -> Draft {
     let mut draft = Draft::receipt_sample();
-    let DraftBody::ReceiptSample(lines) = &mut draft.body;
+    let DraftBody::ReceiptSample(lines) = &mut draft.body else {
+        panic!("expected an RD-01B sample draft");
+    };
     lines[0].cells = [name.into(), "2.5000".into()];
     draft
 }
@@ -106,7 +109,7 @@ fn sqlite_commit_failure_rolls_back_content_and_revision_across_restart() {
     let version: i64 = injector
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 1);
+    assert_eq!(version, 2);
     injector
         .execute_batch(
             "CREATE TABLE referenced_drafts (id TEXT PRIMARY KEY);
@@ -221,6 +224,94 @@ fn one_tab(draft: &Draft) -> (TabId, Layout) {
             }),
         },
     )
+}
+
+#[test]
+fn receipt_editor_can_save_and_reopen_local_edits_without_a_network_session() {
+    let directory = tempfile::tempdir().unwrap();
+    let owner = scope(1);
+    let path = directory.path().join("workspace.sqlite3");
+    let shell = || {
+        let mut shell =
+            Shell::with_runner(Worker::start(directory.path().to_owned(), || {}).unwrap())
+                .with_receipts(ReceiptWorkflow::new(path.clone()));
+        // A verified owner remains available while the connection is down.
+        shell.set_authenticated_scope(Some(owner.clone()));
+        shell.set_online(false);
+        app_harness(shell)
+    };
+    let mut harness = shell();
+    open(&mut harness, "Phiếu nhập");
+    harness
+        .get_by_role_and_label(Role::TextInput, "Ngày chứng từ")
+        .click();
+    harness.run();
+    type_text(&mut harness, "2026-12-01");
+    harness
+        .get_by_role_and_label(Role::TextInput, "Ghi chú")
+        .click();
+    harness.run();
+    type_text(&mut harness, "Gạo thử nghiệm khi mất mạng");
+    click(&mut harness, "Thêm dòng");
+    let draft = harness.state().active_tab().unwrap().draft_id().unwrap();
+    click(&mut harness, "Lưu bản nháp cục bộ");
+    wait_for(&mut harness, "Đã lưu cục bộ · bản 1");
+    harness.key_press_modifiers(Modifiers::CTRL, Key::W);
+    harness.run();
+    click(&mut harness, "Bản nháp cục bộ");
+    let prefix = draft.as_uuid().simple().to_string();
+    click(&mut harness, &format!("Mở bản nháp {}", &prefix[..8]));
+    assert_eq!(
+        harness
+            .get_by_role_and_label(Role::TextInput, "Ghi chú")
+            .value()
+            .as_deref(),
+        Some("Gạo thử nghiệm khi mất mạng")
+    );
+    let reopened = harness.state().active_tab().unwrap().id();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !layout::load(&directory.path().join("layout"), &owner)
+        .is_ok_and(|layout| layout.is_some_and(|layout| layout.active == Some(reopened)))
+    {
+        assert!(
+            Instant::now() < deadline,
+            "the reopened tab must be saved in the layout"
+        );
+        harness.run();
+        thread::sleep(Duration::from_millis(10));
+    }
+    drop(harness);
+
+    let mut restarted = shell();
+    wait_for(&mut restarted, "Đã lưu cục bộ · bản 1");
+    assert_eq!(
+        restarted.state().active_tab().unwrap().draft_id(),
+        Some(draft)
+    );
+    assert_eq!(
+        restarted
+            .get_by_role_and_label(Role::TextInput, "Ngày chứng từ")
+            .value()
+            .as_deref(),
+        Some("2026-12-01")
+    );
+    assert_eq!(
+        restarted
+            .get_by_role_and_label(Role::TextInput, "Ghi chú")
+            .value()
+            .as_deref(),
+        Some("Gạo thử nghiệm khi mất mạng")
+    );
+    let stored = DraftStore::open(&path)
+        .unwrap()
+        .get(&owner, draft)
+        .unwrap()
+        .unwrap();
+    let DraftBody::Receipt(receipt) = stored.draft.body else {
+        panic!("expected saved Receipt")
+    };
+    assert_eq!(receipt.lines.len(), 2);
+    assert!(receipt.baseline().is_none());
 }
 
 #[test]

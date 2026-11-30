@@ -116,6 +116,10 @@ impl CatalogPicker {
         None
     }
 
+    pub(crate) fn owns_focus(&self, id: Id) -> bool {
+        self.controls.contains(&id)
+    }
+
     pub(crate) fn confirmed_option(&self) -> Option<&ReferenceOption> {
         self.confirmed.as_ref().filter(|_| self.can_read())
     }

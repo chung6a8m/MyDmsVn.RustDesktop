@@ -7,6 +7,7 @@ use std::{
 };
 
 use client_core::{
+    drafts::StoredDraft,
     recovery::{DispatchPermit, PreparedWrite},
     workspace::Context as WorkspaceContext,
 };
@@ -17,6 +18,7 @@ use tokio::{
 };
 
 use crate::{
+    receipt_workflow::{ReceiptAction, ReceiptResult, ReceiptWorkflow},
     recovery::{Attempt, DispatchResult, WriteGate},
     recovery_ui::CurrentApi,
 };
@@ -93,6 +95,36 @@ impl CatalogWriteAccess {
                 self.changed(context);
                 send(permit).await
             })
+            .await;
+        self.changed(context);
+        result
+    }
+
+    pub(crate) async fn submit_receipt(
+        &self,
+        context: &egui::Context,
+        workflow: &ReceiptWorkflow,
+        api: &CurrentApi,
+        stored: StoredDraft,
+        action: ReceiptAction,
+    ) -> ReceiptResult {
+        if !self.open {
+            return ReceiptResult::Fenced;
+        }
+        let notice = self.clone();
+        let egui = context.clone();
+        let gate = self
+            .gate
+            .with_reservation_notice(move || notice.changed(&egui));
+        let result = workflow
+            .submit(
+                &gate,
+                &api.client,
+                api.generation,
+                &api.scope,
+                stored,
+                action,
+            )
             .await;
         self.changed(context);
         result

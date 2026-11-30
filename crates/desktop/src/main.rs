@@ -1,5 +1,6 @@
 use mydmsvn_desktop::{
-    app::configure_fonts, recovery::WriteGate, session_ui::SessionUi, shell::Shell, storage::Worker,
+    app::configure_fonts, receipt_workflow::ReceiptWorkflow, recovery::WriteGate,
+    session_ui::SessionUi, shell::Shell, storage::Worker,
 };
 
 fn main() -> eframe::Result {
@@ -21,11 +22,14 @@ fn main() -> eframe::Result {
             let worker = Worker::for_app(context.egui_ctx.clone())?;
             let runtime = worker.runtime_handle();
             let session = SessionUi::new(runtime.clone(), context.egui_ctx.clone());
-            let gate = WriteGate::new(Worker::data_directory()?.join("pending.sqlite3"));
+            let data = Worker::data_directory()?;
+            let gate = WriteGate::new(data.join("pending.sqlite3"));
+            let receipts = ReceiptWorkflow::new(data.join("workspace.sqlite3"));
             Ok(Box::new(
                 Shell::with_runner(worker)
                     .with_session(session)
-                    .with_recovery(gate, runtime, context.egui_ctx.clone()),
+                    .with_recovery(gate, runtime, context.egui_ctx.clone())
+                    .with_receipts(receipts),
             ))
         }),
     )

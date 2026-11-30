@@ -26,7 +26,7 @@
 | RD-02B | Pending write bền vững; WEB4/WEB5; UNKNOWN; phân biệt readback Catalog/Security | RD-01B, RD-02A | VERIFIED · [Bằng chứng](rd-02b.md) |
 | RD-03 | Danh mục hàng hóa qua API thật: list, search, lookup, create/update/active | RD-02A, RD-02B | VERIFIED · [Bằng chứng](rd-03.md) |
 | RD-04 | Danh mục kho và khách hàng; tái sử dụng form/list/lookup | RD-03 | VERIFIED · [Bằng chứng](rd-04.md) |
-| RD-05 | Nhập hàng nhiều dòng; nháp máy/server; chốt và đối soát | RD-04, RD-02B | NOT_STARTED |
+| RD-05 | Nhập hàng nhiều dòng; nháp máy/server; chốt và đối soát | RD-04, RD-02B | VERIFIED · [Bằng chứng](rd-05.md) |
 | RD-06 | Bán hàng: bàn phím, đơn giá, hàng tặng, dòng trùng và recovery | RD-05 | NOT_STARTED |
 | RD-07 | In chứng từ, đóng gói, nâng cấp và chẩn đoán vận hành | RD-05; RD-06 cho phạm vi Sales | NOT_STARTED |
 

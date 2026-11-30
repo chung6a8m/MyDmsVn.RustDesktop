@@ -30,3 +30,5 @@ Client lưu operation `047c5966-0130-4d10-82e9-4cf3fecf435b` rồi gửi một l
 | `cargo build --workspace --release --locked --target x86_64-pc-windows-msvc` | PASS. SHA-256 của executable cục bộ `ebc14eec0c1f4fee42ece92c0425b7dc99aa1e6d2f9cb2fce006d08336ced3c2`. |
 
 Transport chỉ nhận GET/HEAD qua lối đọc. Lối ghi của ứng dụng nhận permit một lần từ SQLite adapter sau khi giao dịch giữ slot thành công. Kiểm thử TLS xác nhận lối đọc không phát request ghi hoặc refresh khi bị truyền method ghi, và permit đã dùng vẫn giữ khóa khi có lần gọi lặp.
+
+Windows CI đạt cho commit `07349af`. [Lần chạy](https://github.com/chung6a8m/MyDmsVn.RustDesktop/actions/runs/46496644425) · [Gói Windows x64](https://github.com/chung6a8m/MyDmsVn.RustDesktop/actions/runs/46496644425/artifacts/15414513785)

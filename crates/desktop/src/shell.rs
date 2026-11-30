@@ -7,6 +7,8 @@ use egui::{Event, Key, Modifiers, Ui};
 use crate::{
     dock::{Dock, Feature, WorkspaceTab},
     network_admission::{FeatureNetwork, NetworkAdmission},
+    receipt_ui::{LocalReceiptUpdate, ReceiptWiring},
+    receipt_workflow::ReceiptWorkflow,
     recovery::WriteGate,
     recovery_ui::RecoveryUi,
     session_ui::SessionUi,
@@ -21,6 +23,7 @@ pub struct Shell {
     runner: Option<Box<dyn Runner>>,
     session: Option<SessionUi>,
     recovery: Option<RecoveryUi>,
+    receipts: Option<ReceiptWiring>,
     legacy_session: Option<u64>,
     saved_layout: Option<Layout>,
     saving_layout: Option<Layout>,
@@ -69,6 +72,14 @@ impl Shell {
         context: egui::Context,
     ) -> Self {
         self.recovery = Some(RecoveryUi::new(gate, runtime, context));
+        self
+    }
+
+    pub fn with_receipts(mut self, workflow: ReceiptWorkflow) -> Self {
+        if let Some(recovery) = self.recovery.as_mut() {
+            recovery.set_receipts(workflow.clone());
+        }
+        self.receipts = Some(ReceiptWiring::new(workflow));
         self
     }
 
@@ -150,6 +161,57 @@ impl Shell {
             context: context.clone(),
             admission: self.network.clone(),
         })
+    }
+
+    fn poll_receipt_updates(&mut self) {
+        let context = self.workspace.context();
+        let authorized = context
+            .as_ref()
+            .and_then(|context| self.session.as_ref()?.authorized_for(context.scope()));
+        if let Some(receipts) = self.receipts.as_mut() {
+            for _ in 0..crate::storage::CAPACITY {
+                let Ok(update) = receipts.received.try_recv() else {
+                    break;
+                };
+                let current = context
+                    .as_ref()
+                    .filter(|context| **context == update.view.workspace)
+                    .filter(|_| {
+                        authorized
+                            .as_ref()
+                            .is_some_and(|api| api.generation == update.view.auth_generation)
+                    });
+                match update.outcome {
+                    LocalReceiptUpdate::Settled { stored, applied } => {
+                        let accepted = current.is_some_and(|context| {
+                            self.workspace.apply_receipt_baseline(context, stored)
+                        });
+                        let _ = applied.send(accepted);
+                    }
+                    LocalReceiptUpdate::Reload {
+                        expected,
+                        fresh,
+                        result,
+                    } => {
+                        let accepted = current.is_some_and(|context| {
+                            self.workspace.draft(expected.draft.id) == Some(&expected.draft)
+                                && self.workspace.revision(expected.draft.id)
+                                    == Some(expected.revision)
+                                && self.workspace.reload_receipt(context, fresh)
+                        });
+                        let _ = result.send(accepted);
+                    }
+                }
+            }
+        }
+        if let Some(stored) = self
+            .recovery
+            .as_mut()
+            .and_then(RecoveryUi::take_receipt_update)
+            && let Some(context) = context.as_ref().filter(|_| authorized.is_some())
+        {
+            self.workspace.apply_receipt_baseline(context, stored);
+        }
     }
 
     fn has_unsaved_drafts(&self) -> bool {
@@ -286,7 +348,7 @@ impl Shell {
             return;
         }
         let dialog = egui::Modal::new(egui::Id::unique("catalog-exit")).show(context, |ui| {
-            ui.label("Còn thay đổi danh mục chưa lưu.");
+            ui.label("Còn nội dung chưa lưu.");
             ui.horizontal(|ui| {
                 if ui.button("Ở lại để tiếp tục sửa").clicked() {
                     ui.close();
@@ -460,7 +522,7 @@ fn failure_label<'a>(failure: &Failure, storage: &'a str) -> &'a str {
 impl eframe::App for Shell {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         render(ui, self);
-        self.finish_native_close(ui.ctx(), self.dock.has_unsaved_catalogs());
+        self.finish_native_close(ui.ctx(), self.has_unsaved_drafts());
     }
 }
 
@@ -486,6 +548,7 @@ pub fn render(ui: &mut Ui, shell: &mut Shell) {
             .and_then(|scope| shell.session.as_ref()?.authorized_for(scope));
         recovery.sync(scope, api);
     }
+    shell.poll_receipt_updates();
     shell
         .dock
         .sync_keyboard_focus(&shell.workspace, ui.memory(|memory| memory.focused()));
@@ -528,7 +591,11 @@ pub fn render(ui: &mut Ui, shell: &mut Shell) {
                 let features = ui.menu_button("Tính năng", |ui| {
                     for feature in Feature::ALL {
                         if ui.button(feature.title()).clicked() {
-                            shell.dock.open(&mut shell.workspace, feature);
+                            shell.dock.open(
+                                &mut shell.workspace,
+                                feature,
+                                shell.receipts.is_some(),
+                            );
                             ui.close();
                         }
                     }
@@ -555,7 +622,12 @@ pub fn render(ui: &mut Ui, shell: &mut Shell) {
             ui.label("Mở tài liệu từ menu Tính năng.");
         } else {
             let network = shell.feature_network(ui.ctx());
-            shell.dock.show(ui, &mut shell.workspace, network.as_ref());
+            shell.dock.show(
+                ui,
+                &mut shell.workspace,
+                network.as_ref(),
+                shell.receipts.as_ref(),
+            );
         }
     });
     shell.confirm_delete(ui.ctx());
