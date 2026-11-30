@@ -73,7 +73,7 @@ impl App {
     }
 }
 
-fn valid_quantity(quantity: &str) -> bool {
+pub(crate) fn valid_quantity(quantity: &str) -> bool {
     let digits =
         |value: &str| !value.is_empty() && value.bytes().all(|digit| digit.is_ascii_digit());
     if let Some((whole, fraction)) = quantity.split_once('.') {

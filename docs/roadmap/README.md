@@ -20,7 +20,7 @@
 | --- | --- | --- | --- |
 | RD-00A | Executable thử nghiệm wgpu, grid nhập mẫu và egui_kittest/snapshot đầu tiên | Thiết kế đã duyệt | IMPLEMENTED · [Bằng chứng](rd-00a.md) |
 | RD-00B | Snapshot contract có provenance; xác minh scalar, auth, feature gate, fingerprint và recovery | Thiết kế đã duyệt; có thể song song RD-00A | VERIFIED · [Bằng chứng](rd-00b.md) |
-| RD-01A | Shell có docking, tab/split/resize, focus/shortcut và test hành vi | RD-00A | NOT_STARTED |
+| RD-01A | Shell có docking, tab/split/resize, focus/shortcut và test hành vi | RD-00A | IMPLEMENTED · [Bằng chứng](rd-01a.md) |
 | RD-01B | Layout có version, nháp bền vững, đóng tab, reset và phục hồi sau restart | RD-01A; quy tắc owner/ID từ RD-00B | NOT_STARTED |
 | RD-02A | Session và HTTP adapter đúng protocol cookie/Bearer, headers, errors và DTO | RD-00B, RD-01A | NOT_STARTED |
 | RD-02B | Pending write bền vững; WEB4/WEB5; UNKNOWN; phân biệt readback Catalog/Security | RD-01B, RD-02A | NOT_STARTED |

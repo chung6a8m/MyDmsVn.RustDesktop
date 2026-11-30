@@ -25,3 +25,30 @@ jobs:
         run: cargo test --workspace --locked
       - name: Build Windows
         run: cargo build --workspace --release --locked --target x86_64-pc-windows-msvc
+      - name: Package the Windows release
+        shell: pwsh
+        run: |
+          $release = Join-Path $env:RUNNER_TEMP 'mydmsvn-release'
+          $staging = New-Item -ItemType Directory -Path (Join-Path $release 'staging') -Force
+          $artifact = New-Item -ItemType Directory -Path (Join-Path $release 'artifact') -Force
+          $exe = 'mydmsvn-desktop.exe'
+          $license = 'NotoSans-OFL.txt'
+          Copy-Item -LiteralPath "target/x86_64-pc-windows-msvc/release/$exe" -Destination $staging.FullName
+          Copy-Item -LiteralPath "crates/desktop/assets/$license" -Destination $staging.FullName
+          Set-Content -LiteralPath (Join-Path $staging 'COMMIT.txt') -Value $env:GITHUB_SHA -Encoding ascii
+          $checksums = foreach ($file in @($exe, $license, 'COMMIT.txt')) {
+            $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $staging $file)).Hash.ToLowerInvariant()
+            "$hash  $file"
+          }
+          Set-Content -LiteralPath (Join-Path $staging 'SHA256SUMS.txt') -Value $checksums -Encoding ascii
+          $zipName = "mydmsvn-desktop-windows-x64-$env:GITHUB_SHA.zip"
+          $zip = Join-Path $artifact $zipName
+          $files = (Get-ChildItem -LiteralPath $staging -File).FullName
+          Compress-Archive -LiteralPath $files -DestinationPath $zip
+          $zipHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLowerInvariant()
+          Set-Content -LiteralPath "$zip.sha256" -Value "$zipHash  $zipName" -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mydmsvn-desktop-windows-x64-${{ github.sha }}
+          path: ${{ runner.temp }}/mydmsvn-release/artifact/
+          if-no-files-found: error
