@@ -1,0 +1,515 @@
+use std::collections::BTreeMap;
+
+use chrono::{SecondsFormat, Utc};
+use rcgen::{CertifiedKey, generate_simple_self_signed};
+use serde_json::{Value, json};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+    net::TcpListener,
+    sync::{mpsc, oneshot},
+    task::{JoinHandle, spawn},
+    time::timeout,
+};
+use tokio_rustls::{
+    TlsAcceptor,
+    rustls::{self, ServerConfig, pki_types::PrivatePkcs8KeyDer},
+};
+
+use super::*;
+
+const OLD: &str = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+const NEW: &str = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeef";
+const EPOCH: &str = "11111111-2222-4333-8444-555555555555";
+const PASSWORD: &str = "synthetic-password-not-for-diagnostics";
+
+struct Mock {
+    origin: String,
+    tasks: mpsc::Receiver<Exchange>,
+    server: JoinHandle<()>,
+    accept_count: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl Mock {
+    async fn start() -> (Self, SessionClient) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let origin = format!("https://localhost:{}", address.port());
+        let CertifiedKey { cert, signing_key } =
+            generate_simple_self_signed(vec!["localhost".into()]).unwrap();
+        let client = SessionClient::with_builder(
+            &origin,
+            OperationProfile::Web5,
+            Client::builder()
+                .resolve("localhost", address)
+                .add_root_certificate(reqwest::Certificate::from_der(cert.der()).unwrap()),
+        )
+        .unwrap();
+        let config =
+            ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+                .with_safe_default_protocol_versions()
+                .unwrap()
+                .with_no_client_auth()
+                .with_single_cert(
+                    vec![cert.der().clone()],
+                    PrivatePkcs8KeyDer::from(signing_key.serialize_der()).into(),
+                )
+                .unwrap();
+        let acceptor = TlsAcceptor::from(Arc::new(config));
+        let (send, tasks) = mpsc::channel(16);
+        let accept_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let server_count = accept_count.clone();
+        let server = spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                server_count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let acceptor = acceptor.clone();
+                let send = send.clone();
+                spawn(async move {
+                    let Ok(stream) = acceptor.accept(stream).await else {
+                        return;
+                    };
+                    let mut stream = BufReader::new(stream);
+                    let mut start = String::new();
+                    if stream.read_line(&mut start).await.unwrap_or(0) == 0 {
+                        return;
+                    }
+                    let mut headers = BTreeMap::new();
+                    loop {
+                        let mut line = String::new();
+                        if stream.read_line(&mut line).await.unwrap_or(0) == 0 {
+                            return;
+                        }
+                        if line == "\r\n" {
+                            break;
+                        }
+                        let Some((name, value)) = line.trim_end().split_once(':') else {
+                            return;
+                        };
+                        headers.insert(name.to_ascii_lowercase(), value.trim().to_owned());
+                    }
+                    let count = headers
+                        .get("content-length")
+                        .and_then(|size| size.parse().ok())
+                        .unwrap_or(0);
+                    let mut body = vec![0u8; count];
+                    if stream.read_exact(&mut body).await.is_err() {
+                        return;
+                    }
+                    let (reply, receive) = oneshot::channel::<String>();
+                    if send
+                        .send(Exchange {
+                            start,
+                            headers,
+                            body,
+                            reply,
+                        })
+                        .await
+                        .is_ok()
+                    {
+                        if let Ok(reply) = receive.await {
+                            let _ = stream.write_all(reply.as_bytes()).await;
+                        }
+                        let _ = stream.shutdown().await;
+                    }
+                });
+            }
+        });
+        (
+            Self {
+                origin,
+                tasks,
+                server,
+                accept_count,
+            },
+            client,
+        )
+    }
+
+    async fn next(&mut self, method_and_path: &str) -> Exchange {
+        let request = timeout(Duration::from_secs(4), self.tasks.recv())
+            .await
+            .unwrap_or_else(|_| panic!("missing request for {method_and_path}"))
+            .unwrap();
+        assert!(
+            request
+                .start
+                .starts_with(&format!("{method_and_path} HTTP/")),
+            "wrong request for {method_and_path}"
+        );
+        assert!(request.headers["host"] == self.origin.trim_start_matches("https://"));
+        request
+    }
+
+    async fn no_requests(&mut self) {
+        assert!(
+            timeout(Duration::from_millis(100), self.tasks.recv())
+                .await
+                .is_err()
+        );
+    }
+}
+
+impl Drop for Mock {
+    fn drop(&mut self) {
+        self.server.abort();
+    }
+}
+
+struct Exchange {
+    start: String,
+    headers: BTreeMap<String, String>,
+    body: Vec<u8>,
+    reply: oneshot::Sender<String>,
+}
+
+impl Exchange {
+    fn auth_headers(&self, origin: &str, cookie: Option<&str>) {
+        assert!(self.headers["origin"] == origin);
+        assert!(self.headers["x-requested-with"] == "XMLHttpRequest");
+        assert!(!self.headers.contains_key("authorization"));
+        assert!(self.headers.get("cookie").map(String::as_str) == cookie);
+    }
+
+    fn bearer(&self, token: &str) {
+        assert!(self.headers["authorization"] == format!("Bearer {token}"));
+        assert!(!self.headers.contains_key("cookie"));
+        assert!(!self.headers.contains_key("x-requested-with"));
+    }
+
+    fn respond(self, status: &str, extra_headers: &str, content: &Value) {
+        let body = content.to_string();
+        let response = format!(
+            "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n{extra_headers}\r\n{body}",
+            body.len()
+        );
+        assert!(self.reply.send(response).is_ok());
+    }
+}
+
+fn auth_action() -> Action {
+    Action::Login {
+        username: "fixture.writer".to_owned(),
+        password: PASSWORD.to_owned(),
+    }
+}
+
+fn cookie(token: &str) -> String {
+    format!("{REFRESH_COOKIE}={token}")
+}
+
+fn cookie_header(token: &str, max_age: u64) -> String {
+    format!(
+        "Set-Cookie: {}; Max-Age={max_age}; Path=/; Secure; HttpOnly; SameSite=Strict\r\n",
+        cookie(token)
+    )
+}
+
+fn me() -> Value {
+    json!({"data": {"userId": 42, "username": "fixture.writer", "displayName": "Synthetic User"}})
+}
+
+fn ticket(token: &str, expires_in: i64) -> Value {
+    let expires = DateTime::<Utc>::from_timestamp(now() + expires_in, 0)
+        .unwrap()
+        .to_rfc3339_opts(SecondsFormat::Secs, true);
+    json!({"data": {"user": me()["data"], "accessToken": token, "expiresAtUtc": expires}})
+}
+
+fn context() -> Value {
+    json!({"data": {"deploymentEpoch": EPOCH, "actorUserId": 42, "contractVersion": "web5-resolution-v1", "sameKeyResendEnabled": false}})
+}
+
+fn error(code: &str) -> Value {
+    json!({"error": {"code": code, "message": "Fixture message", "correlationId": "rd02a-fixture", "details": []}})
+}
+
+async fn verify_ticket(server: &mut Mock, token: &str) {
+    let current_user = server.next("GET /api/v1/auth/me").await;
+    current_user.bearer(token);
+    current_user.respond("200 OK", "", &me());
+    let deployment = server.next("GET /api/v2/operations/context").await;
+    deployment.bearer(token);
+    deployment.respond("200 OK", "", &context());
+}
+
+async fn sign_in(client: &SessionClient, server: &mut Mock, expiry: i64) -> SessionView {
+    let result = spawn(client.start(auth_action()).unwrap().run());
+    let login = server.next("POST /api/v1/auth/login").await;
+    login.auth_headers(&server.origin, None);
+    let body: Value = serde_json::from_slice(&login.body).unwrap();
+    // Compare as a Boolean so an assertion can never print the credential.
+    assert!(body["password"].as_str() == Some(PASSWORD));
+    login.respond(
+        "200 OK",
+        &cookie_header(OLD, 60),
+        &ticket("mockBearerOne", expiry),
+    );
+    verify_ticket(server, "mockBearerOne").await;
+    result.await.unwrap().unwrap()
+}
+
+#[tokio::test]
+async fn auth_and_bearer_redirects_never_contact_the_destination() {
+    let (mut server, client) = Mock::start().await;
+    let (mut target, _) = Mock::start().await;
+    let action = spawn(client.start(auth_action()).unwrap().run());
+    let login = server.next("POST /api/v1/auth/login").await;
+    login.auth_headers(&server.origin, None);
+    let location = format!("Location: {}/api/v1/auth/login\r\n", target.origin);
+    login.respond("307 Temporary Redirect", &location, &json!({}));
+    assert_eq!(action.await.unwrap(), Err(ClientError::Redirect));
+    assert_eq!(client.view().phase, Phase::SignedOut);
+
+    let view = sign_in(&client, &mut server, 300).await;
+    let reader = client.clone();
+    let protected = spawn(async move { reader.current_user(view.generation).await });
+    let me = server.next("GET /api/v1/auth/me").await;
+    me.bearer("mockBearerOne");
+    me.respond("302 Found", &location, &json!({}));
+    assert_eq!(
+        protected.await.unwrap().unwrap_err(),
+        RequestFailure::new(ClientError::Redirect, Delivery::Response(302))
+    );
+    target.no_requests().await;
+    assert_eq!(
+        target
+            .accept_count
+            .load(std::sync::atomic::Ordering::Relaxed),
+        0
+    );
+    server.no_requests().await;
+}
+
+#[tokio::test]
+async fn lost_refresh_requires_login_and_retains_the_verified_local_scope() {
+    let (mut server, client) = Mock::start().await;
+    let initial = sign_in(&client, &mut server, 300).await;
+    let result = spawn(client.start(Action::Refresh).unwrap().run());
+    let refresh = server.next("POST /api/v1/auth/refresh").await;
+    refresh.auth_headers(&server.origin, Some(&cookie(OLD)));
+    assert!(refresh.body.is_empty());
+    drop(refresh);
+    assert_eq!(result.await.unwrap(), Err(ClientError::Network));
+    assert_eq!(client.view().phase, Phase::ReauthenticationRequired);
+    assert_eq!(client.view().scope, initial.scope);
+    assert_ne!(client.view().generation, initial.generation);
+    assert!(matches!(
+        client.start(Action::Refresh),
+        Err(ClientError::AuthenticationRequired)
+    ));
+    assert_eq!(
+        client
+            .current_user(initial.generation)
+            .await
+            .unwrap_err()
+            .delivery,
+        Delivery::NotSent
+    );
+    server.no_requests().await;
+    let logout = spawn(client.start(Action::Logout).unwrap().run());
+    let revoke = server.next("POST /api/v1/auth/logout").await;
+    revoke.auth_headers(&server.origin, Some(&cookie(OLD)));
+    revoke.respond("200 OK", &cookie_header("", 0), &json!({"data": {}}));
+    assert_eq!(logout.await.unwrap().unwrap().phase, Phase::SignedOut);
+}
+
+#[tokio::test]
+async fn refresh_arriving_after_logout_cannot_publish_access() {
+    let (mut server, client) = Mock::start().await;
+    let initial = sign_in(&client, &mut server, 300).await;
+    let result = spawn(client.start(Action::Refresh).unwrap().run());
+    let refresh = server.next("POST /api/v1/auth/refresh").await;
+    refresh.auth_headers(&server.origin, Some(&cookie(OLD)));
+    let operation = client.start(Action::Logout).unwrap();
+    assert_eq!(client.view().phase, Phase::SigningOut);
+    assert!(client.view().scope.is_none());
+    let logout = spawn(operation.run());
+    refresh.respond(
+        "200 OK",
+        &cookie_header(NEW, 60),
+        &ticket("mockBearerTwo", 300),
+    );
+    assert_eq!(result.await.unwrap(), Err(ClientError::SessionChanged));
+    let revoke = server.next("POST /api/v1/auth/logout").await;
+    revoke.auth_headers(&server.origin, Some(&cookie(NEW)));
+    revoke.respond("200 OK", &cookie_header("", 0), &json!({"data": {}}));
+    assert_eq!(logout.await.unwrap().unwrap().phase, Phase::SignedOut);
+    assert_ne!(client.view().generation, initial.generation);
+    server.no_requests().await;
+}
+
+#[tokio::test]
+async fn concurrent_calls_share_refresh_and_sent_401_never_replays_the_write() {
+    let (mut server, client) = Mock::start().await;
+    let initial = sign_in(&client, &mut server, 25).await;
+    let mut readers = Vec::new();
+    for _ in 0..2 {
+        let client = client.clone();
+        readers.push(spawn(async move {
+            client.current_user(initial.generation).await
+        }));
+    }
+    let refresh = server.next("POST /api/v1/auth/refresh").await;
+    refresh.auth_headers(&server.origin, Some(&cookie(OLD)));
+    refresh.respond(
+        "200 OK",
+        &cookie_header(NEW, 60),
+        &ticket("mockBearerTwo", 300),
+    );
+    verify_ticket(&mut server, "mockBearerTwo").await;
+    for _ in 0..2 {
+        let read = server.next("GET /api/v1/auth/me").await;
+        read.bearer("mockBearerTwo");
+        read.respond("200 OK", "", &me());
+    }
+    for reader in readers {
+        assert_eq!(reader.await.unwrap().unwrap().user_id, 42);
+    }
+    let scope = initial.scope.unwrap();
+    let writer = client.clone();
+    let write = spawn(async move {
+        writer
+            .send_scoped::<Value>(
+                initial.generation,
+                &scope,
+                ProtectedRequest {
+                    method: Method::POST,
+                    route: "/api/v1/goods-receipts",
+                    body: Some(b"{}".to_vec()),
+                    headers: HeaderMap::new(),
+                },
+            )
+            .await
+    });
+    let submission = server.next("POST /api/v1/goods-receipts").await;
+    submission.bearer("mockBearerTwo");
+    assert!(submission.headers["origin"] == server.origin);
+    submission.respond("401 Unauthorized", "", &error("Auth.Unauthorized"));
+    assert_eq!(
+        write.await.unwrap().unwrap_err(),
+        RequestFailure::new(ClientError::AuthenticationRequired, Delivery::Response(401))
+    );
+    assert_eq!(client.view().phase, Phase::ReauthenticationRequired);
+    server.no_requests().await;
+}
+
+#[tokio::test]
+async fn failed_web5_context_never_falls_back_and_unscoped_test_probes_are_rejected() {
+    let (mut server, client) = Mock::start().await;
+    let action = spawn(client.start(auth_action()).unwrap().run());
+    let login = server.next("POST /api/v1/auth/login").await;
+    login.respond(
+        "200 OK",
+        &cookie_header(OLD, 60),
+        &ticket("mockBearerOne", 300),
+    );
+    let current_user = server.next("GET /api/v1/auth/me").await;
+    current_user.respond("200 OK", "", &me());
+    let deployment = server.next("GET /api/v2/operations/context").await;
+    deployment.respond("404 Not Found", "", &error("NotFound"));
+    assert_eq!(action.await.unwrap(), Err(ClientError::Http(404)));
+    assert_eq!(client.profile(), OperationProfile::Web5);
+    assert!(client.view().scope.is_none());
+    server.no_requests().await;
+}
+
+#[tokio::test]
+async fn delayed_401_cannot_expire_a_rotated_access_token() {
+    let (mut server, client) = Mock::start().await;
+    let initial = sign_in(&client, &mut server, 300).await;
+    let generation = initial.generation;
+    let reader = client.clone();
+    let read = spawn(async move { reader.current_user(generation).await });
+    let delayed = server.next("GET /api/v1/auth/me").await;
+    delayed.bearer("mockBearerOne");
+
+    let result = spawn(client.start(Action::Refresh).unwrap().run());
+    let refresh = server.next("POST /api/v1/auth/refresh").await;
+    refresh.respond(
+        "200 OK",
+        &cookie_header(NEW, 60),
+        &ticket("mockBearerTwo", 300),
+    );
+    verify_ticket(&mut server, "mockBearerTwo").await;
+    assert_eq!(result.await.unwrap().unwrap().phase, Phase::Active);
+
+    delayed.respond("401 Unauthorized", "", &error("Auth.Unauthorized"));
+    assert_eq!(
+        read.await.unwrap().unwrap_err(),
+        RequestFailure::new(ClientError::SessionChanged, Delivery::Response(401))
+    );
+    assert_eq!(client.view().generation, generation);
+    assert_eq!(client.view().phase, Phase::Active);
+    server.no_requests().await;
+}
+
+#[tokio::test]
+async fn protected_reads_validate_scope_and_discard_results_after_logout() {
+    let (mut server, client) = Mock::start().await;
+    let initial = sign_in(&client, &mut server, 300).await;
+    let generation = initial.generation;
+    let scope = initial.scope.unwrap();
+    let foreign = Scope::from_verified_context(scope.origin(), EPOCH, 43).unwrap();
+    let request = ProtectedRequest::get("/api/v1/catalog/products/lookup?limit=1");
+    let denied = client
+        .send_scoped_list::<Value>(generation, &foreign, request)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        denied,
+        RequestFailure::new(ClientError::SessionChanged, Delivery::NotSent)
+    );
+    let reader = client.clone();
+    let read = spawn(async move {
+        reader
+            .send_scoped_list::<Value>(
+                generation,
+                &scope,
+                ProtectedRequest::get("/api/v1/catalog/products/lookup?limit=1"),
+            )
+            .await
+    });
+    let exchange = server
+        .next("GET /api/v1/catalog/products/lookup?limit=1")
+        .await;
+    exchange.bearer("mockBearerOne");
+    exchange.respond("200 OK", "", &json!({"data": [{"id": 7}]}));
+    assert_eq!(read.await.unwrap().unwrap(), vec![json!({"id": 7})]);
+    let reader = client.clone();
+    let read = spawn(async move { reader.current_user(generation).await });
+    let exchange = server.next("GET /api/v1/auth/me").await;
+    let logout = spawn(client.start(Action::Logout).unwrap().run());
+    exchange.respond("200 OK", "", &me());
+    assert_eq!(
+        read.await.unwrap().unwrap_err(),
+        RequestFailure::new(ClientError::SessionChanged, Delivery::Response(200))
+    );
+    let revoke = server.next("POST /api/v1/auth/logout").await;
+    revoke.respond("200 OK", &cookie_header("", 0), &json!({"data":{}}));
+    logout.await.unwrap().unwrap();
+    server.no_requests().await;
+}
+
+#[tokio::test]
+async fn a_repeated_or_non_host_only_refresh_cookie_is_rejected() {
+    let (mut server, client) = Mock::start().await;
+    let login = spawn(client.start(auth_action()).unwrap().run());
+    let exchange = server.next("POST /api/v1/auth/login").await;
+    let bad_cookie = cookie_header(OLD, 300).replace("Path=/;", "Domain=localhost; Path=/;");
+    exchange.respond("200 OK", &bad_cookie, &ticket("mockBearerOne", 300));
+    assert_eq!(login.await.unwrap(), Err(ClientError::Protocol));
+    assert_eq!(client.view().phase, Phase::SignedOut);
+
+    let initial = sign_in(&client, &mut server, 300).await;
+    let refresh = spawn(client.start(Action::Refresh).unwrap().run());
+    let exchange = server.next("POST /api/v1/auth/refresh").await;
+    exchange.auth_headers(&server.origin, Some(&cookie(OLD)));
+    exchange.respond(
+        "200 OK",
+        &cookie_header(OLD, 60),
+        &ticket("mockBearerTwo", 300),
+    );
+    assert_eq!(refresh.await.unwrap(), Err(ClientError::Protocol));
+    assert_eq!(client.view().phase, Phase::ReauthenticationRequired);
+    assert_eq!(client.view().scope, initial.scope);
+    server.no_requests().await;
+}

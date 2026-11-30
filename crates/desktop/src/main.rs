@@ -1,4 +1,4 @@
-use mydmsvn_desktop::{app::configure_fonts, shell::Shell, storage::Worker};
+use mydmsvn_desktop::{app::configure_fonts, session_ui::SessionUi, shell::Shell, storage::Worker};
 
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
@@ -17,7 +17,8 @@ fn main() -> eframe::Result {
                 eprintln!("MyDmsVn renderer: {:?}", render_state.adapter.get_info());
             }
             let worker = Worker::for_app(context.egui_ctx.clone())?;
-            Ok(Box::new(Shell::with_runner(worker)))
+            let session = SessionUi::new(worker.runtime_handle(), context.egui_ctx.clone());
+            Ok(Box::new(Shell::with_runner(worker).with_session(session)))
         }),
     )
 }

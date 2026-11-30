@@ -425,6 +425,141 @@ fn full_queue_and_failed_save_keep_the_editor_and_require_an_explicit_retry() {
 }
 
 #[test]
+fn reauthentication_of_the_same_owner_keeps_unsaved_edits_and_never_submits_them() {
+    use mydmsvn_desktop::shell::SessionConnection;
+
+    let activate = |scope, discard_unsaved| SessionConnection::Active {
+        scope: Some(scope),
+        login_attempt: 1,
+        discard_unsaved,
+    };
+    let runner = FakeRunner::default();
+    let mut shell = Shell::with_runner(runner.clone());
+    shell.sync_connection(activate(scope(1), false));
+    runner.reply_to_restore(None);
+    let mut harness = app_harness(shell);
+    open(&mut harness, "Phiếu nhập");
+    let tab = harness.state().active_tab().unwrap().id();
+    type_text(&mut harness, "Chưa lưu");
+
+    harness
+        .state_mut()
+        .sync_connection(SessionConnection::Reconnecting);
+    harness.run();
+    assert_eq!(item(&harness), "Chưa lưu");
+    harness
+        .state_mut()
+        .sync_connection(activate(scope(1), false));
+    harness.run();
+    assert_eq!(harness.state().active_tab().unwrap().id(), tab);
+    assert_eq!(item(&harness), "Chưa lưu");
+    assert!(runner.0.borrow().commands.is_empty());
+
+    let changed_epoch =
+        Scope::from_verified_context(scope(1).origin(), "33333333-3333-4333-8333-333333333333", 1)
+            .unwrap();
+    harness
+        .state_mut()
+        .sync_connection(activate(changed_epoch.clone(), false));
+    harness.run();
+    assert_eq!(item(&harness), "Chưa lưu");
+    assert!(runner.0.borrow().commands.is_empty());
+    harness
+        .state_mut()
+        .sync_connection(activate(changed_epoch, true));
+    harness.run();
+    assert!(harness.state().active_tab().is_none());
+    runner.reply_to_restore(None);
+    harness.run();
+    assert!(harness.state().active_tab().is_none());
+}
+
+#[test]
+fn legacy_accounts_do_not_share_unscoped_editors() {
+    use mydmsvn_desktop::shell::SessionConnection;
+
+    let legacy = |login_attempt| SessionConnection::Active {
+        scope: None,
+        login_attempt,
+        discard_unsaved: false,
+    };
+    let mut harness = app_harness(Shell::default());
+    harness.state_mut().sync_connection(legacy(1));
+    open(&mut harness, "Phiếu nhập");
+    type_text(&mut harness, "LEGACY-OWNER-A");
+    harness.state_mut().sync_connection(legacy(1));
+    harness.run();
+    assert_eq!(item(&harness), "LEGACY-OWNER-A");
+
+    harness
+        .state_mut()
+        .sync_connection(SessionConnection::Reconnecting);
+    harness.run();
+    assert_eq!(item(&harness), "LEGACY-OWNER-A");
+    harness.state_mut().sync_connection(legacy(2));
+    harness.run();
+    assert!(harness.state().active_tab().is_none());
+
+    open(&mut harness, "Phiếu nhập");
+    type_text(&mut harness, "LEGACY-OWNER-B");
+    harness
+        .state_mut()
+        .sync_connection(SessionConnection::SignedOut);
+    harness.run();
+    assert!(harness.state().active_tab().is_none());
+}
+
+#[test]
+fn login_panel_masks_credentials_and_rejects_insecure_origin() {
+    use mydmsvn_desktop::session_ui::SessionUi;
+
+    fn contains_text(shape: &egui::Shape, text: &str) -> bool {
+        match shape {
+            egui::Shape::Text(shape) => shape.galley.text().contains(text),
+            egui::Shape::Vec(shapes) => shapes.iter().any(|shape| contains_text(shape, text)),
+            _ => false,
+        }
+    }
+
+    let directory = tempfile::tempdir().unwrap();
+    let worker = Worker::start(directory.path().to_owned(), || {}).unwrap();
+    let session = SessionUi::new(worker.runtime_handle(), egui::Context::default());
+    let shell = Shell::with_runner(worker).with_session(session);
+    let mut harness = app_harness(shell);
+
+    click(&mut harness, "Máy chủ HTTPS");
+    harness.key_press_modifiers(Modifiers::CTRL | Modifiers::COMMAND, Key::A);
+    harness.run();
+    type_text(&mut harness, "http://insecure.invalid");
+    click(&mut harness, "Tên đăng nhập");
+    type_text(&mut harness, "marker");
+    click(&mut harness, "Mật khẩu");
+    let marker = "FAKE-CREDENTIAL-RD02A";
+    type_text(&mut harness, marker);
+    assert!(
+        !harness
+            .get_by_label("Mật khẩu")
+            .value()
+            .as_deref()
+            .is_some_and(|value| value.contains(marker))
+    );
+    assert!(
+        harness
+            .output()
+            .shapes
+            .iter()
+            .all(|shape| !contains_text(&shape.shape, marker))
+    );
+    click(&mut harness, "Đăng nhập");
+    assert!(
+        harness
+            .query_by_label("Kiểm tra địa chỉ máy chủ HTTPS và chế độ API.")
+            .is_some()
+    );
+    assert!(!directory.path().join("workspace.sqlite3").exists());
+}
+
+#[test]
 fn switching_scope_clears_editor_undo_even_when_persisted_tab_ids_match() {
     let runner = FakeRunner::default();
     let a = receipt("Owner A");

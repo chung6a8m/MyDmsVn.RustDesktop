@@ -20,3 +20,5 @@ Các ca reducer ở [workspace.rs](../../crates/client_core/tests/workspace.rs) 
 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | PASS |
 | `cargo test --workspace --locked` | PASS, 44 ca. Trong đó có 5 ca workspace, 9 ca phục hồi và 2 ca đơn vị desktop mới. |
 | `cargo build --workspace --release --locked --target x86_64-pc-windows-msvc` | PASS. SHA-256 của executable cục bộ `4faa6c82b4e67b6a2a692773ff44d5c54d371b4f800d835333d2e4f12cebc186`. |
+
+[Desktop CI trên Windows](https://github.com/chung6a8m/MyDmsVn.RustDesktop/actions/runs/46491737217) đạt trên commit ca73affe9a404e47d61914007ce23c1b073305d và xuất [artifact Windows](https://github.com/chung6a8m/MyDmsVn.RustDesktop/actions/runs/46491737217/artifacts/15412013776).

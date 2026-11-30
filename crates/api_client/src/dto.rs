@@ -22,9 +22,16 @@ pub fn decode_object<T: de::DeserializeOwned>(raw: &str) -> serde_json::Result<T
 }
 
 /// Decode the successful envelope of an endpoint whose data is a record.
-/// For array-valued endpoint data, use decode_object with Success<Vec<_>>.
+/// For array-valued endpoint data, use decode_list.
 pub fn decode_success<T: de::DeserializeOwned>(raw: &str) -> serde_json::Result<T> {
     decode_object::<Success<Object<T>>>(raw).map(|envelope| envelope.data.0)
+}
+
+/// Read endpoints such as Catalog lookup and Security lists return arrays of
+/// objects inside the success envelope.
+pub fn decode_list<T: de::DeserializeOwned>(raw: &str) -> serde_json::Result<Vec<T>> {
+    decode_object::<Success<Vec<Object<T>>>>(raw)
+        .map(|envelope| envelope.data.into_iter().map(|item| item.0).collect())
 }
 
 struct Object<T>(T);

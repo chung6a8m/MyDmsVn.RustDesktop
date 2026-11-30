@@ -6,6 +6,7 @@ use egui::{Event, Key, Modifiers, Ui};
 
 use crate::{
     dock::{Dock, Feature, WorkspaceTab},
+    session_ui::SessionUi,
     storage::{Command, Reply, Runner, layout::Layout},
 };
 
@@ -14,6 +15,8 @@ pub struct Shell {
     dock: Dock,
     workspace: Workspace,
     runner: Option<Box<dyn Runner>>,
+    session: Option<SessionUi>,
+    legacy_session: Option<u64>,
     saved_layout: Option<Layout>,
     saving_layout: Option<Layout>,
     layout_failure: Option<Failure>,
@@ -22,12 +25,27 @@ pub struct Shell {
     close_delayed: bool,
 }
 
+pub enum SessionConnection {
+    Active {
+        scope: Option<Scope>,
+        login_attempt: u64,
+        discard_unsaved: bool,
+    },
+    Reconnecting,
+    SignedOut,
+}
+
 impl Shell {
     pub fn with_runner(runner: impl Runner + 'static) -> Self {
         Self {
             runner: Some(Box::new(runner)),
             ..Self::default()
         }
+    }
+
+    pub fn with_session(mut self, session: SessionUi) -> Self {
+        self.session = Some(session);
+        self
     }
 
     pub fn runtime_handle(&self) -> Option<tokio::runtime::Handle> {
@@ -57,6 +75,47 @@ impl Shell {
 
     pub fn set_online(&mut self, online: bool) {
         self.dispatch(Message::ConnectivityChanged(online));
+    }
+
+    pub fn sync_connection(&mut self, connection: SessionConnection) {
+        let current = self.workspace.context();
+        match connection {
+            SessionConnection::Active {
+                scope,
+                login_attempt,
+                discard_unsaved,
+            } => {
+                let next_legacy = scope.is_none().then_some(login_attempt);
+                let current_scope = current.as_ref().map(|context| context.scope());
+                let changes_scope = current_scope != scope.as_ref();
+                if changes_scope
+                    && current_scope.is_some()
+                    && !discard_unsaved
+                    && self.has_unsaved_drafts()
+                {
+                    self.set_online(false);
+                    return;
+                }
+                if changes_scope || self.legacy_session != next_legacy {
+                    self.set_authenticated_scope(scope);
+                }
+                self.legacy_session = next_legacy;
+                self.set_online(true);
+            }
+            SessionConnection::SignedOut => {
+                if self.legacy_session.take().is_some() || current.is_some() {
+                    self.set_authenticated_scope(None);
+                }
+                self.set_online(false);
+            }
+            SessionConnection::Reconnecting => self.set_online(false),
+        }
+    }
+
+    fn has_unsaved_drafts(&self) -> bool {
+        self.workspace
+            .drafts()
+            .any(|draft| self.workspace.is_dirty(draft.id))
     }
 
     fn dispatch(&mut self, message: Message) {
@@ -334,6 +393,16 @@ impl eframe::App for Shell {
 
 pub fn render(ui: &mut Ui, shell: &mut Shell) {
     shell.poll();
+    let unsaved = shell.has_unsaved_drafts();
+    let current = shell.workspace.context();
+    if let Some(session) = shell.session.as_mut() {
+        let connection = egui::Panel::top("desktop-session")
+            .show(ui, |ui| {
+                session.show(ui, unsaved, current.as_ref().map(|context| context.scope()))
+            })
+            .inner;
+        shell.sync_connection(connection);
+    }
     shell
         .dock
         .sync_keyboard_focus(&shell.workspace, ui.memory(|memory| memory.focused()));

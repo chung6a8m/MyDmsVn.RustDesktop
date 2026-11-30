@@ -71,6 +71,7 @@ impl Worker {
     pub fn start(directory: PathBuf, repaint: impl Fn() + Send + 'static) -> io::Result<Self> {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(1)
+            .enable_all()
             .build()?;
         let (commands, mut incoming) = mpsc::channel(CAPACITY);
         let (outgoing, replies) = mpsc::channel(CAPACITY);
