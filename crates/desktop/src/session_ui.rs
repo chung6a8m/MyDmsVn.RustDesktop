@@ -5,7 +5,7 @@ use client_core::drafts::Scope;
 use egui::{ComboBox, Context, TextEdit, Ui};
 use tokio::{runtime::Handle, sync::mpsc};
 
-use crate::shell::SessionConnection;
+use crate::{recovery_ui::CurrentApi, shell::SessionConnection};
 
 const QUEUE_CAPACITY: usize = 4;
 
@@ -220,6 +220,16 @@ impl SessionUi {
             .as_ref()
             .map(|(client, ..)| client.view())
             .unwrap_or_default()
+    }
+
+    pub(crate) fn authorized_for(&self, scope: &Scope) -> Option<CurrentApi> {
+        let (client, ..) = self.client.as_ref()?;
+        let view = client.view();
+        (view.phase == Phase::Active && view.scope.as_ref() == Some(scope)).then(|| CurrentApi {
+            client: client.clone(),
+            generation: view.generation,
+            scope: scope.clone(),
+        })
     }
 
     fn submit(&mut self, command: Command) {

@@ -1,5 +1,6 @@
 pub mod drafts;
 pub mod layout;
+pub mod pending;
 
 use std::{
     fs, io,
@@ -51,11 +52,15 @@ pub struct Worker {
 }
 
 impl Worker {
-    pub fn for_app(egui: egui::Context) -> io::Result<Self> {
+    pub fn data_directory() -> io::Result<PathBuf> {
         let directories = ProjectDirs::from("", "", "MyDmsVn").ok_or_else(|| {
             io::Error::new(io::ErrorKind::NotFound, "App data directory unavailable")
         })?;
-        Self::start(directories.data_local_dir().to_owned(), move || {
+        Ok(directories.data_local_dir().to_owned())
+    }
+
+    pub fn for_app(egui: egui::Context) -> io::Result<Self> {
+        Self::start(Self::data_directory()?, move || {
             egui.request_repaint();
         })
     }

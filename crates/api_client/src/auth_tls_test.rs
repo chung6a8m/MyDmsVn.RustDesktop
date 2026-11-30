@@ -31,6 +31,10 @@ struct Mock {
 
 impl Mock {
     async fn start() -> (Self, SessionClient) {
+        Self::with_profile(OperationProfile::Web5).await
+    }
+
+    async fn with_profile(profile: OperationProfile) -> (Self, SessionClient) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let origin = format!("https://localhost:{}", address.port());
@@ -38,7 +42,7 @@ impl Mock {
             generate_simple_self_signed(vec!["localhost".into()]).unwrap();
         let client = SessionClient::with_builder(
             &origin,
-            OperationProfile::Web5,
+            profile,
             Client::builder()
                 .resolve("localhost", address)
                 .add_root_certificate(reqwest::Certificate::from_der(cert.der()).unwrap()),
@@ -223,12 +227,26 @@ fn error(code: &str) -> Value {
 }
 
 async fn verify_ticket(server: &mut Mock, token: &str) {
+    verify_for_profile(server, token, OperationProfile::Web5).await;
+}
+
+async fn verify_for_profile(server: &mut Mock, token: &str, profile: OperationProfile) {
     let current_user = server.next("GET /api/v1/auth/me").await;
     current_user.bearer(token);
     current_user.respond("200 OK", "", &me());
-    let deployment = server.next("GET /api/v2/operations/context").await;
+    let (route, body) = match profile {
+        OperationProfile::Web5 => ("GET /api/v2/operations/context", context()),
+        OperationProfile::Web4 => (
+            "GET /api/v1/operations/context",
+            json!({"data": {
+                "deploymentEpoch": EPOCH, "actorUserId": 42, "contractVersion": "web4-v1",
+            }}),
+        ),
+        OperationProfile::LegacyWeb11 => return,
+    };
+    let deployment = server.next(route).await;
     deployment.bearer(token);
-    deployment.respond("200 OK", "", &context());
+    deployment.respond("200 OK", "", &body);
 }
 
 async fn sign_in(client: &SessionClient, server: &mut Mock, expiry: i64) -> SessionView {
@@ -243,8 +261,226 @@ async fn sign_in(client: &SessionClient, server: &mut Mock, expiry: i64) -> Sess
         &cookie_header(OLD, 60),
         &ticket("mockBearerOne", expiry),
     );
-    verify_ticket(server, "mockBearerOne").await;
+    verify_for_profile(server, "mockBearerOne", client.profile()).await;
     result.await.unwrap().unwrap()
+}
+
+#[tokio::test]
+async fn recovery_wire_sends_exact_write_then_queries_original_web5_identity() {
+    use crate::{
+        web4::{FrozenMutation, RecoveryResult, UnknownReason},
+        web5,
+    };
+    use client_core::recovery::{OperationKind, RecoveryProtocol};
+
+    const BODY: &str =
+        include_str!("../../../contracts/fixtures/web4-v1/receipt-post-request.json");
+    const COMMITTED: &str =
+        include_str!("../../../contracts/fixtures/web5-resolution-v1/receipt-post-committed.json");
+    let (mut server, client) = Mock::start().await;
+    let view = sign_in(&client, &mut server, 300).await;
+    let generation = view.generation;
+    let (mutation, prepared) = FrozenMutation::new(
+        view.scope.unwrap(),
+        RecoveryProtocol::Web5,
+        OperationKind::ReceiptPost,
+        Some(9007199254740993),
+        None,
+        BODY,
+    )
+    .unwrap();
+    let record = prepared.record().clone();
+    let writer = client.clone();
+    let sent = spawn(async move {
+        mutation
+            .dispatch(&prepared.admit(), &writer, generation)
+            .await
+    });
+    let request = server
+        .next("POST /api/v1/goods-receipts/9007199254740993/post")
+        .await;
+    request.bearer("mockBearerOne");
+    assert!(request.headers["origin"] == server.origin);
+    assert_eq!(
+        request.headers["idempotency-key"],
+        record.operation_id().to_string()
+    );
+    assert_eq!(request.headers["x-mydmsvn-deployment-epoch"], EPOCH);
+    assert!(
+        !request
+            .headers
+            .contains_key("x-mydmsvn-operation-fingerprint")
+    );
+    assert_eq!(request.body, BODY.as_bytes());
+    drop(request);
+    assert_eq!(
+        sent.await.unwrap().unwrap_err().delivery,
+        Delivery::MaybeSent
+    );
+
+    let route = format!(
+        "GET /api/v2/operations/{}/resolution",
+        record.operation_id()
+    );
+    let reader = client.clone();
+    let held = record.clone();
+    let read = spawn(async move { web5::resolve(&reader, generation, &held).await });
+    let request = server.next(&route).await;
+    request.bearer("mockBearerOne");
+    assert!(!request.headers.contains_key("idempotency-key"));
+    assert_eq!(request.headers["x-mydmsvn-deployment-epoch"], EPOCH);
+    assert_eq!(
+        request.headers["x-mydmsvn-operation-fingerprint"],
+        record.fingerprint()
+    );
+    assert!(request.body.is_empty());
+    request.respond("404 Not Found", "", &error("Operation.NotObserved"));
+    assert!(matches!(
+        read.await.unwrap(),
+        RecoveryResult::Unknown(UnknownReason::NotObserved)
+    ));
+
+    let reader = client.clone();
+    let held = record.clone();
+    let read = spawn(async move { web5::resolve(&reader, generation, &held).await });
+    let request = server.next(&route).await;
+    let mut committed: Value = serde_json::from_str(COMMITTED).unwrap();
+    committed["data"]["operationId"] = json!(record.operation_id().to_string());
+    request.respond("200 OK", "", &committed);
+    let RecoveryResult::Committed(proof) = read.await.unwrap() else {
+        panic!("expected original outcome");
+    };
+    assert_eq!(proof.outcome().document_id(), 9007199254740993);
+    assert_eq!(proof.into_parts().1.record(), &record);
+    server.no_requests().await;
+}
+
+#[tokio::test]
+async fn web4_profile_queries_status_without_resolution_or_fallback() {
+    use crate::web4::{self, FrozenMutation, RecoveryResult, UnknownReason};
+    use client_core::recovery::{OperationKind, RecoveryProtocol};
+
+    const BODY: &str =
+        include_str!("../../../contracts/fixtures/web4-v1/receipt-post-request.json");
+    const STATUS: &str =
+        include_str!("../../../contracts/fixtures/web4-v1/receipt-post-status.json");
+    let (mut server, client) = Mock::with_profile(OperationProfile::Web4).await;
+    let view = sign_in(&client, &mut server, 300).await;
+    let generation = view.generation;
+    let (_, prepared) = FrozenMutation::new(
+        view.scope.unwrap(),
+        RecoveryProtocol::Web4,
+        OperationKind::ReceiptPost,
+        Some(9007199254740993),
+        None,
+        BODY,
+    )
+    .unwrap();
+    let record = prepared.record().clone();
+    assert!(matches!(
+        crate::web5::resolve(&client, generation, &record).await,
+        RecoveryResult::Unknown(UnknownReason::WrongProfile)
+    ));
+    let reader = client.clone();
+    let held = record.clone();
+    let result = spawn(async move { web4::status(&reader, generation, &held).await });
+    let request = server
+        .next(&format!("GET /api/v1/operations/{}", record.operation_id()))
+        .await;
+    request.bearer("mockBearerOne");
+    assert!(!request.headers.contains_key("idempotency-key"));
+    assert_eq!(request.headers["x-mydmsvn-deployment-epoch"], EPOCH);
+    assert_eq!(
+        request.headers["x-mydmsvn-operation-fingerprint"],
+        record.fingerprint()
+    );
+    let mut status: Value = serde_json::from_str(STATUS).unwrap();
+    status["data"]["operationId"] = json!(record.operation_id().to_string());
+    request.respond("200 OK", "", &status);
+    let RecoveryResult::Committed(resolved) = result.await.unwrap() else {
+        panic!("expected exact status commit");
+    };
+    assert_eq!(resolved.into_parts().1.record(), &record);
+    server.no_requests().await;
+}
+
+#[tokio::test]
+async fn frozen_write_admission_rejects_another_record_scope_or_generation() {
+    use crate::web4::FrozenMutation;
+    use client_core::recovery::{OperationKind, RecoveryProtocol};
+
+    let (mut server, client) = Mock::start().await;
+    let view = sign_in(&client, &mut server, 300).await;
+    let scope = view.scope.unwrap();
+    let foreign = Scope::from_verified_context(scope.origin(), EPOCH, 43).unwrap();
+    let freeze = |scope| {
+        FrozenMutation::new(
+            scope,
+            RecoveryProtocol::Web5,
+            OperationKind::ReceiptPost,
+            Some(42),
+            None,
+            r#"{"expectedVersion":"AAAAAAAAAAE="}"#,
+        )
+        .unwrap()
+    };
+    let (wrong_record, _) = freeze(scope.clone());
+    let (_, other) = freeze(scope.clone());
+    let (wrong_scope, prepared_scope) = freeze(foreign);
+    let (wrong_generation, prepared_generation) = freeze(scope);
+
+    for (mutation, permit, generation) in [
+        (wrong_record, other.admit(), view.generation),
+        (wrong_scope, prepared_scope.admit(), view.generation),
+        (
+            wrong_generation,
+            prepared_generation.admit(),
+            view.generation + 1,
+        ),
+    ] {
+        let error = mutation
+            .dispatch(&permit, &client, generation)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error,
+            RequestFailure::new(ClientError::SessionChanged, Delivery::NotSent)
+        );
+    }
+    server.no_requests().await;
+}
+
+#[tokio::test]
+async fn public_read_methods_refuse_a_write_before_any_refresh_or_wire_io() {
+    let (mut server, client) = Mock::start().await;
+    let session = sign_in(&client, &mut server, 25).await;
+    let scope = session.scope.as_ref().unwrap();
+    let unsafe_request = || ProtectedRequest {
+        method: Method::POST,
+        route: "/api/v1/catalog/products",
+        body: Some(b"{}".to_vec()),
+        headers: HeaderMap::new(),
+    };
+    let rejected = timeout(
+        Duration::from_millis(100),
+        client.send_scoped::<Value>(session.generation, scope, unsafe_request()),
+    )
+    .await
+    .expect("public read should reject before refreshing");
+    assert_eq!(
+        rejected.unwrap_err(),
+        RequestFailure::new(ClientError::Validation, Delivery::NotSent)
+    );
+    let rejected = client
+        .send_scoped_list::<Value>(session.generation, scope, unsafe_request())
+        .await
+        .unwrap_err();
+    assert_eq!(
+        rejected,
+        RequestFailure::new(ClientError::Validation, Delivery::NotSent)
+    );
+    assert_eq!(client.view().phase, Phase::Active);
+    server.no_requests().await;
 }
 
 #[tokio::test]
@@ -365,22 +601,27 @@ async fn concurrent_calls_share_refresh_and_sent_401_never_replays_the_write() {
         assert_eq!(reader.await.unwrap().unwrap().user_id, 42);
     }
     let scope = initial.scope.unwrap();
+    let (frozen, prepared) = crate::readback::FrozenReadback::new(
+        scope,
+        client_core::recovery::ReadbackKind::CatalogCreate(
+            client_core::recovery::Catalog::Products,
+        ),
+        None,
+        r#"{"code":"RD-FENCE-EXAMPLE","name":"Fixture product","unit":"ea"}"#,
+    )
+    .unwrap();
     let writer = client.clone();
     let write = spawn(async move {
-        writer
-            .send_scoped::<Value>(
+        frozen
+            .dispatch(
+                &prepared.admit(),
+                &writer,
                 initial.generation,
-                &scope,
-                ProtectedRequest {
-                    method: Method::POST,
-                    route: "/api/v1/goods-receipts",
-                    body: Some(b"{}".to_vec()),
-                    headers: HeaderMap::new(),
-                },
+                crate::dto::decode_success::<Value>,
             )
             .await
     });
-    let submission = server.next("POST /api/v1/goods-receipts").await;
+    let submission = server.next("POST /api/v1/catalog/products").await;
     submission.bearer("mockBearerTwo");
     assert!(submission.headers["origin"] == server.origin);
     submission.respond("401 Unauthorized", "", &error("Auth.Unauthorized"));
@@ -389,6 +630,83 @@ async fn concurrent_calls_share_refresh_and_sent_401_never_replays_the_write() {
         RequestFailure::new(ClientError::AuthenticationRequired, Delivery::Response(401))
     );
     assert_eq!(client.view().phase, Phase::ReauthenticationRequired);
+    server.no_requests().await;
+}
+
+#[tokio::test]
+async fn readback_dispatch_sends_only_the_frozen_body_once_without_protocol_headers() {
+    use crate::readback::FrozenReadback;
+    use client_core::recovery::{Catalog, ReadbackKind};
+
+    const BODY: &str = r#"{"name":"Demo","code":"RD-FENCE-7","unit":"cái"}"#;
+    let (mut server, client) = Mock::start().await;
+    let session = sign_in(&client, &mut server, 300).await;
+    let generation = session.generation;
+    let scope = session.scope.unwrap();
+    let kind = ReadbackKind::CatalogCreate(Catalog::Products);
+    assert!(
+        FrozenReadback::new(scope.clone(), kind, None, r#"{"code":"1","\u0063ode":"2"}"#).is_err()
+    );
+    let (_, invalid_prepared) = FrozenReadback::new(scope.clone(), kind, None, BODY).unwrap();
+    let (mutation, prepared) = FrozenReadback::new(scope, kind, None, BODY).unwrap();
+    let record = prepared.record().clone();
+    assert_eq!(record.readback_code(), Some("RD-FENCE-7"));
+    let invalid_permit = invalid_prepared.admit();
+    let permit = prepared.admit();
+    let invalid = client
+        .send_fenced(
+            generation,
+            &invalid_permit,
+            invalid_permit.record(),
+            b"{\"code\":\"other\"}".to_vec(),
+            crate::dto::decode_success::<Value>,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(
+        invalid,
+        RequestFailure::new(ClientError::Validation, Delivery::NotSent)
+    );
+    let writer = client.clone();
+    let prior = spawn(async move {
+        let result = mutation
+            .dispatch(
+                &permit,
+                &writer,
+                generation,
+                crate::dto::decode_success::<Value>,
+            )
+            .await;
+        (permit, result)
+    });
+    let request = server.next("POST /api/v1/catalog/products").await;
+    request.bearer("mockBearerOne");
+    assert!(request.headers["origin"] == server.origin);
+    assert_eq!(request.body, BODY.as_bytes());
+    for header in [
+        "idempotency-key",
+        "x-mydmsvn-deployment-epoch",
+        "x-mydmsvn-operation-fingerprint",
+    ] {
+        assert!(!request.headers.contains_key(header));
+    }
+    request.respond("200 OK", "", &json!({"data":{"id":7}}));
+    let (permit, result) = prior.await.unwrap();
+    assert_eq!(result.unwrap()["id"], 7);
+    let replay = client
+        .send_fenced(
+            generation + 1,
+            &permit,
+            &record,
+            BODY.as_bytes().to_vec(),
+            crate::dto::decode_success::<Value>,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(
+        replay,
+        RequestFailure::new(ClientError::Busy, Delivery::MaybeSent)
+    );
     server.no_requests().await;
 }
 

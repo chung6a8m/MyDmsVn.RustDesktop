@@ -26,3 +26,5 @@ Harness chạy panel native và kiểm tra mật khẩu được che trong cây 
 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | PASS |
 | `cargo test --workspace --locked` | PASS, 56 ca. Tám ca TLS loopback kiểm tra redirect, cookie, lỗi refresh và phiên đồng thời. Một ca Host/SQL opt-in đã chạy riêng và đạt. |
 | `cargo build --workspace --release --locked --target x86_64-pc-windows-msvc` | PASS. SHA-256 của executable cục bộ `d3a12e73c746d08f33c1abc40a9e0ceb2898a4ad217e6ecf3855554f7ab717c4`. |
+
+[Desktop CI trên Windows](https://github.com/chung6a8m/MyDmsVn.RustDesktop/actions/runs/46493752196) đạt và xuất [artifact](https://github.com/chung6a8m/MyDmsVn.RustDesktop/actions/runs/46493752196/artifacts/15413702091).

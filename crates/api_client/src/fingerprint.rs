@@ -1,6 +1,5 @@
 //! The six WEB4 business mutations share a versioned canonical byte contract.
 
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -10,41 +9,7 @@ use crate::dto::{
 };
 use crate::scalar::canonical_version;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum OperationKind {
-    #[serde(rename = "Sales.Create")]
-    SalesCreate,
-    #[serde(rename = "Sales.Update")]
-    SalesUpdate,
-    #[serde(rename = "Sales.Post")]
-    SalesPost,
-    #[serde(rename = "Receipt.Create")]
-    ReceiptCreate,
-    #[serde(rename = "Receipt.Update")]
-    ReceiptUpdate,
-    #[serde(rename = "Receipt.Post")]
-    ReceiptPost,
-}
-
-impl OperationKind {
-    pub const fn method(self) -> &'static str {
-        match self {
-            Self::SalesUpdate | Self::ReceiptUpdate => "PUT",
-            _ => "POST",
-        }
-    }
-
-    pub const fn route_scope(self) -> &'static str {
-        match self {
-            Self::SalesCreate => "/api/v1/sales-receipts",
-            Self::SalesUpdate => "/api/v1/sales-receipts/{saleId}/draft",
-            Self::SalesPost => "/api/v1/sales-receipts/{saleId}/post",
-            Self::ReceiptCreate => "/api/v1/goods-receipts",
-            Self::ReceiptUpdate => "/api/v1/goods-receipts/{receiptId}/draft",
-            Self::ReceiptPost => "/api/v1/goods-receipts/{receiptId}/post",
-        }
-    }
-}
+pub use client_core::recovery::OperationKind;
 
 /// A canonicalized business intent. The validated epoch and operation ID are
 /// part of operation identity outside the fingerprint payload.

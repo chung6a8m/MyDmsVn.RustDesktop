@@ -5,7 +5,10 @@ use std::{
 };
 
 use chrono::DateTime;
-use client_core::drafts::Scope;
+use client_core::{
+    drafts::Scope,
+    recovery::{DispatchPermit, PendingKind, PendingWrite, RecoveryProtocol},
+};
 use reqwest::{
     Client, ClientBuilder,
     header::{self, HeaderValue},
@@ -19,7 +22,9 @@ use crate::{
         Authenticated, Capabilities, CurrentUser, LoginRequest, Logout, PositiveInt32,
         decode_object,
     },
+    readback,
     transport::{Credentials, Delivery, HeaderMap, Method, Reply, RequestFailure, Transport},
+    web4,
 };
 
 pub use crate::transport::ClientError;
@@ -223,15 +228,15 @@ impl SessionClient {
         .await
     }
 
-    /// Use only the supplied authenticated generation and deployment scope.
-    /// If access needs refreshing, refresh before the business request enters
-    /// the transport. A response, including a 401, never causes a resend.
+    /// Read in the supplied authenticated generation and deployment scope.
+    /// Mutations must pass through a frozen, durably reserved intent.
     pub async fn send_scoped<T: DeserializeOwned>(
         &self,
         generation: u64,
         scope: &Scope,
         request: ProtectedRequest<'_>,
     ) -> Result<T, RequestFailure> {
+        require_read(&request)?;
         self.bearer(generation, Some(scope), request, Reply::object)
             .await
     }
@@ -242,8 +247,83 @@ impl SessionClient {
         scope: &Scope,
         request: ProtectedRequest<'_>,
     ) -> Result<Vec<T>, RequestFailure> {
+        require_read(&request)?;
         self.bearer(generation, Some(scope), request, Reply::list)
             .await
+    }
+
+    pub(crate) async fn send_scoped_decode<T>(
+        &self,
+        generation: u64,
+        scope: &Scope,
+        request: ProtectedRequest<'_>,
+        decode: impl FnOnce(&str) -> serde_json::Result<T>,
+    ) -> Result<T, RequestFailure> {
+        require_read(&request)?;
+        self.bearer(generation, Some(scope), request, |reply| {
+            reply.decode(decode)
+        })
+        .await
+    }
+
+    pub(crate) async fn send_fenced<T>(
+        &self,
+        generation: u64,
+        permit: &DispatchPermit,
+        record: &PendingWrite,
+        body: Vec<u8>,
+        decode: impl FnOnce(&str) -> serde_json::Result<T>,
+    ) -> Result<T, RequestFailure> {
+        let not_sent = |error| RequestFailure::new(error, Delivery::NotSent);
+        if !permit.claim_dispatch() {
+            // A prior admission may have transmitted the operation. Never
+            // return a NotSent proof that could clear its durable fence.
+            return Err(RequestFailure::new(ClientError::Busy, Delivery::MaybeSent));
+        }
+        let profile_matches = matches!(
+            (record.protocol(), self.profile()),
+            (RecoveryProtocol::Web4, OperationProfile::Web4)
+                | (RecoveryProtocol::Web5, OperationProfile::Web5)
+                | (
+                    RecoveryProtocol::Readback,
+                    OperationProfile::Web4 | OperationProfile::Web5
+                )
+        );
+        if permit.record() != record || !profile_matches {
+            return Err(not_sent(ClientError::SessionChanged));
+        }
+        self.check(generation, Some(record.scope()))
+            .map_err(not_sent)?;
+        let raw = std::str::from_utf8(&body).map_err(|_| not_sent(ClientError::Validation))?;
+        let (fingerprint, headers) = match record.kind() {
+            PendingKind::Journal(kind) => (
+                web4::fingerprint(kind, record.target_id(), raw)
+                    .map_err(|_| not_sent(ClientError::Validation))?,
+                web4::write_headers(record),
+            ),
+            PendingKind::Readback(kind) => {
+                let (fingerprint, create_code) =
+                    readback::identity(kind, raw).map_err(|_| not_sent(ClientError::Validation))?;
+                if record.readback_code() != create_code.as_deref() {
+                    return Err(not_sent(ClientError::Validation));
+                }
+                (fingerprint, HeaderMap::new())
+            }
+        };
+        if fingerprint != record.fingerprint() {
+            return Err(not_sent(ClientError::Validation));
+        }
+        let route = write_route(record);
+        let request = ProtectedRequest {
+            method: Method::from_bytes(record.method().as_bytes()).expect("validated write method"),
+            route: &route,
+            body: Some(body),
+            headers,
+        };
+        self.bearer(generation, Some(record.scope()), request, |reply| {
+            reply.decode(decode)
+        })
+        .await
     }
 
     async fn bearer<T>(
@@ -535,6 +615,30 @@ impl SessionClient {
         state.view.scope = scope;
         state.access = Some(ticket.access);
         Ok(state.view.clone())
+    }
+}
+
+fn require_read(request: &ProtectedRequest<'_>) -> Result<(), RequestFailure> {
+    if !matches!(request.method, Method::GET | Method::HEAD) || request.body.is_some() {
+        return Err(RequestFailure::new(
+            ClientError::Validation,
+            Delivery::NotSent,
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn write_route(record: &PendingWrite) -> String {
+    let template = record.route_scope();
+    match record.target_id() {
+        Some(target) => {
+            let target = target.to_string();
+            template
+                .replace("{saleId}", &target)
+                .replace("{receiptId}", &target)
+                .replace("{id:int}", &target)
+        }
+        None => template.to_owned(),
     }
 }
 

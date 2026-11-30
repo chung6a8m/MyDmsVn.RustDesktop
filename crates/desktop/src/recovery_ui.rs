@@ -1,0 +1,545 @@
+use std::future::Future;
+
+use api_client::{
+    auth::{Phase, ProtectedRequest, SessionClient},
+    web4::{self, OriginalOutcome, RecoveryResult},
+    web5::{self, TerminalEvidence},
+};
+use client_core::{
+    drafts::Scope,
+    recovery::{AuthorizedBaseline, Fence, OperationKind, PendingWrite, RecoveryProtocol},
+};
+use egui::{Context, Ui};
+use serde_json::Value;
+use tokio::{runtime::Handle, sync::oneshot};
+
+use crate::{recovery::WriteGate, storage::pending::ReleaseResult};
+
+#[derive(Clone)]
+pub(crate) struct CurrentApi {
+    pub(crate) client: SessionClient,
+    pub(crate) generation: u64,
+    pub(crate) scope: Scope,
+}
+
+impl CurrentApi {
+    fn is_current(&self) -> bool {
+        let view = self.client.view();
+        view.generation == self.generation
+            && view.scope.as_ref() == Some(&self.scope)
+            && view.phase == Phase::Active
+    }
+
+    async fn object(&self, route: &str) -> Option<Value> {
+        self.client
+            .send_scoped(self.generation, &self.scope, ProtectedRequest::get(route))
+            .await
+            .ok()
+    }
+
+    async fn list(&self, route: &str) -> Option<Vec<Value>> {
+        self.client
+            .send_scoped_list::<Value>(self.generation, &self.scope, ProtectedRequest::get(route))
+            .await
+            .ok()
+    }
+}
+
+enum Event {
+    Inspected(Result<Fence, crate::recovery::StoreUnavailable>),
+    Progress {
+        message: String,
+        evidence: Option<ReviewEvidence>,
+        released: bool,
+        document: Option<String>,
+    },
+}
+
+enum ReviewEvidence {
+    Certificate(TerminalEvidence),
+    Baseline(TerminalEvidence, Value),
+}
+
+pub(crate) struct RecoveryUi {
+    gate: WriteGate,
+    runtime: Handle,
+    context: Context,
+    scope: Option<Scope>,
+    generation: Option<u64>,
+    initialized: bool,
+    visible: bool,
+    fence: Option<Fence>,
+    fault: bool,
+    message: String,
+    document: Option<String>,
+    evidence: Option<ReviewEvidence>,
+    pending: Option<oneshot::Receiver<Event>>,
+    api: Option<CurrentApi>,
+}
+
+impl RecoveryUi {
+    pub(crate) fn new(gate: WriteGate, runtime: Handle, context: Context) -> Self {
+        Self {
+            gate,
+            runtime,
+            context,
+            scope: None,
+            generation: None,
+            initialized: false,
+            visible: false,
+            fence: None,
+            fault: false,
+            message: String::new(),
+            document: None,
+            evidence: None,
+            pending: None,
+            api: None,
+        }
+    }
+
+    pub(crate) fn sync(&mut self, scope: Option<Scope>, api: Option<CurrentApi>) {
+        let generation = api.as_ref().map(|api| api.generation);
+        let changed = !self.initialized || self.scope != scope || self.generation != generation;
+        self.api = api;
+        if changed {
+            self.initialized = true;
+            self.scope = scope;
+            self.generation = generation;
+            self.fence = None;
+            self.fault = false;
+            self.message.clear();
+            self.document = None;
+            self.evidence = None;
+            self.pending = None;
+            self.inspect();
+        }
+        self.poll();
+    }
+
+    fn start(&mut self, action: impl Future<Output = Event> + Send + 'static) {
+        let (result, reply) = oneshot::channel();
+        let context = self.context.clone();
+        self.runtime.spawn(async move {
+            let _ = result.send(action.await);
+            context.request_repaint();
+        });
+        self.pending = Some(reply);
+    }
+
+    fn inspect(&mut self) {
+        if self.pending.is_some() {
+            return;
+        }
+        let gate = self.gate.clone();
+        let scope = self.scope.clone();
+        self.start(async move { Event::Inspected(gate.inspect(scope).await) });
+    }
+
+    fn poll(&mut self) {
+        let Some(reply) = &mut self.pending else {
+            return;
+        };
+        let event = match reply.try_recv() {
+            Ok(event) => event,
+            Err(oneshot::error::TryRecvError::Empty) => return,
+            Err(oneshot::error::TryRecvError::Closed) => {
+                self.pending = None;
+                self.fault = true;
+                return;
+            }
+        };
+        self.pending = None;
+        match event {
+            Event::Inspected(result) => {
+                if let Ok(fence) = result {
+                    if self.fence.as_ref() != Some(&fence) {
+                        self.message.clear();
+                        self.document = None;
+                        self.evidence = None;
+                    }
+                    self.fault = false;
+                    self.fence = Some(fence);
+                } else {
+                    self.fence = None;
+                    self.fault = true;
+                }
+            }
+            Event::Progress {
+                message,
+                evidence,
+                released,
+                document,
+            } => {
+                self.message = message;
+                self.evidence = evidence;
+                self.document = document;
+                if released {
+                    self.fence = Some(Fence::Clear);
+                }
+            }
+        }
+    }
+
+    pub(crate) fn toolbar(&mut self, ui: &mut Ui) {
+        if ui
+            .toggle_value(&mut self.visible, "Đối soát thao tác ghi")
+            .changed()
+            && self.visible
+        {
+            self.inspect();
+        }
+        if self.fault || matches!(self.fence, Some(Fence::OtherOwner | Fence::Owned(_))) {
+            ui.label("Đang khóa ghi");
+        }
+    }
+
+    pub(crate) fn show(&mut self, context: &Context) {
+        if !self.visible {
+            return;
+        }
+        let mut visible = self.visible;
+        egui::Window::new("Đối soát thao tác ghi")
+            .open(&mut visible)
+            .show(context, |ui| {
+                self.show_contents(ui);
+            });
+        self.visible = visible;
+    }
+
+    fn show_contents(&mut self, ui: &mut Ui) {
+        let working = self.pending.is_some();
+        if ui
+            .add_enabled(!working, egui::Button::new("Tải lại trạng thái"))
+            .clicked()
+        {
+            self.message.clear();
+            self.document = None;
+            self.evidence = None;
+            self.inspect();
+        }
+        if self.fault {
+            ui.label("Không đọc được bản ghi đối soát. Thao tác ghi vẫn bị khóa.");
+        } else if let Some(fence) = &self.fence {
+            match fence {
+                Fence::Clear => {
+                    ui.label("Không có thao tác đang chờ đối soát.");
+                }
+                Fence::OtherOwner => {
+                    ui.label(
+                        "Có thao tác đang chờ. Đăng nhập đúng tài khoản và máy chủ để kiểm tra.",
+                    );
+                }
+                Fence::Owned(record) => {
+                    let record = record.clone();
+                    let status = if self.document.is_some() {
+                        "COMMITTED"
+                    } else if self.evidence.is_some() {
+                        "NOT_EXECUTED"
+                    } else {
+                        "UNKNOWN"
+                    };
+                    ui.label(format!("{status} · {}", record.operation_id()));
+                    ui.label(format!("{} {}", record.method(), record.route_scope()));
+                    self.show_actions(ui, record, working);
+                }
+            }
+        }
+        if working {
+            ui.spinner();
+        }
+        if !self.message.is_empty() {
+            ui.label(&self.message);
+        }
+        if let Some(document) = &self.document {
+            show_data(ui, "Mở kết quả gốc", document);
+        }
+        if let Some(ReviewEvidence::Baseline(_, baseline)) = &self.evidence
+            && let Ok(document) = serde_json::to_string_pretty(baseline)
+        {
+            show_data(ui, "Dữ liệu hiện hành trên máy chủ", &document);
+        }
+    }
+
+    fn show_actions(&mut self, ui: &mut Ui, record: PendingWrite, working: bool) {
+        let Some(api) = self.api.clone() else {
+            ui.label("Cần một phiên hiện hành để kiểm tra máy chủ.");
+            return;
+        };
+        let gate = self.gate.clone();
+        if ui
+            .add_enabled(!working, egui::Button::new("Kiểm tra kết quả trên máy chủ"))
+            .clicked()
+        {
+            self.evidence = None;
+            self.message.clear();
+            self.start(async move { check(gate, api, record).await });
+            return;
+        }
+
+        let action_label = match self.evidence {
+            Some(ReviewEvidence::Certificate(_)) => "Tải dữ liệu hiện hành",
+            Some(ReviewEvidence::Baseline(_, _)) if record.draft_id().is_some() => {
+                ui.label("Cần cập nhật bản nháp từ dữ liệu này trước khi cho phép ghi tiếp.");
+                return;
+            }
+            Some(ReviewEvidence::Baseline(_, _)) => "Xác nhận cho phép lập ý định mới",
+            None => return,
+        };
+        if !ui
+            .add_enabled(!working, egui::Button::new(action_label))
+            .clicked()
+        {
+            return;
+        }
+        match self.evidence.take() {
+            Some(ReviewEvidence::Certificate(terminal)) => {
+                self.start(async move { load_baseline(api, record, terminal).await });
+            }
+            Some(ReviewEvidence::Baseline(terminal, baseline)) => {
+                self.start(async move { confirm(gate, api, record, terminal, baseline).await });
+            }
+            None => {}
+        }
+    }
+}
+
+fn progress(message: impl Into<String>, evidence: Option<ReviewEvidence>, released: bool) -> Event {
+    Event::Progress {
+        message: message.into(),
+        evidence,
+        released,
+        document: None,
+    }
+}
+
+fn show_data(ui: &mut Ui, title: &'static str, data: &str) {
+    egui::CollapsingHeader::new(title).show(ui, |ui| {
+        egui::ScrollArea::vertical()
+            .max_height(280.0)
+            .show(ui, |ui| {
+                ui.code(data);
+            });
+    });
+}
+
+async fn check(gate: WriteGate, api: CurrentApi, record: PendingWrite) -> Event {
+    let result = match record.protocol() {
+        RecoveryProtocol::Web4 => web4::status(&api.client, api.generation, &record).await,
+        RecoveryProtocol::Web5 => web5::resolve(&api.client, api.generation, &record).await,
+        RecoveryProtocol::Readback => {
+            let observed = readback(&api, &record).await;
+            return progress(
+                observed.map_or_else(
+                    || "UNKNOWN · Chưa đọc được dữ liệu hiện hành. Khóa ghi được giữ.".to_owned(),
+                    |data| format!("READBACK_OBSERVED · {data}\nUNKNOWN · Khóa ghi được giữ."),
+                ),
+                None,
+                false,
+            );
+        }
+    };
+    match result {
+        RecoveryResult::Committed(result) => {
+            let (outcome, permit) = result.into_parts();
+            let id = outcome.document_id();
+            // A linked local editor must persist its new baseline before a new
+            // mutation can be admitted against that draft.
+            let released = record.draft_id().is_none()
+                && api.is_current()
+                && matches!(gate.release(permit).await, Ok(ReleaseResult::Released));
+            let message = if released {
+                format!("COMMITTED · Đã đối soát kết quả của chứng từ {id}.")
+            } else {
+                format!("COMMITTED · Chứng từ {id}. Khóa ghi đang chờ cập nhật cục bộ.")
+            };
+            let document = match outcome.data() {
+                OriginalOutcome::ReceiptDraft(data) => serde_json::to_string_pretty(data),
+                OriginalOutcome::ReceiptPosted(data) => serde_json::to_string_pretty(data),
+                OriginalOutcome::SalesDraft(data) => serde_json::to_string_pretty(data),
+                OriginalOutcome::SalesPosted(data) => serde_json::to_string_pretty(data),
+            }
+            .ok();
+            Event::Progress {
+                message,
+                evidence: None,
+                released,
+                document,
+            }
+        }
+        RecoveryResult::NotExecuted(terminal) => progress(
+            format!(
+                "NOT_EXECUTED · Hồ sơ đối soát {}.",
+                terminal.certificate().case_id()
+            ),
+            Some(ReviewEvidence::Certificate(terminal)),
+            false,
+        ),
+        RecoveryResult::Unknown(_) => progress(
+            "UNKNOWN · Máy chủ chưa cung cấp kết quả đủ để kết thúc theo dõi.",
+            None,
+            false,
+        ),
+    }
+}
+
+async fn readback(api: &CurrentApi, record: &PendingWrite) -> Option<String> {
+    let kind = record.readback_kind()?;
+    let Some(resource) = kind.catalog_resource() else {
+        let users = api.list("/api/v1/security/users").await?;
+        let roles = api.list("/api/v1/security/roles").await?;
+        let user_names = observed_identities(&users, "userId", "username");
+        let role_names = observed_identities(&roles, "roleId", "name");
+        return Some(format!(
+            "Danh sách hiện hành trên máy chủ · {} người dùng, {} vai trò.\nNgười dùng · {user_names}\nVai trò · {role_names}",
+            users.len(),
+            roles.len(),
+        ));
+    };
+    let item = if let Some(target) = record.target_id() {
+        let item = api.object(&format!("{resource}/{target}")).await?;
+        (item["id"].as_i64() == Some(target)).then_some(item)?
+    } else {
+        let code = record.readback_code()?;
+        let query = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("search", code)
+            .append_pair("pageNumber", "1")
+            .append_pair("pageSize", "50")
+            .append_pair("includeInactive", "true")
+            .finish();
+        api.object(&format!("{resource}?{query}")).await?["items"]
+            .as_array()?
+            .iter()
+            .find(|item| item["code"].as_str() == Some(code))?
+            .clone()
+    };
+    let id = item["id"]
+        .as_i64()
+        .filter(|id| i32::try_from(*id).is_ok() && *id > 0)?;
+    let code = item["code"].as_str()?;
+    let name = item["name"].as_str()?;
+    let active = if item["isActive"].as_bool()? {
+        "Đang dùng"
+    } else {
+        "Đã ngừng"
+    };
+    Some(format!("{code} · {name} · {active} · ID {id}."))
+}
+
+fn observed_identities(items: &[Value], id: &str, name: &str) -> String {
+    items
+        .iter()
+        .filter_map(|row| Some(format!("{} ({})", row[name].as_str()?, row[id].as_i64()?)))
+        .take(12)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+async fn fetch_baseline(api: &CurrentApi, record: &PendingWrite) -> Option<Value> {
+    let kind = record.journal_kind()?;
+    let root = match kind {
+        OperationKind::ReceiptCreate
+        | OperationKind::ReceiptUpdate
+        | OperationKind::ReceiptPost => "/api/v1/goods-receipts",
+        _ => "/api/v1/sales-receipts",
+    };
+    let target = record.target_id();
+    let route = if let Some(id) = target {
+        format!("{root}/{id}")
+    } else if kind == OperationKind::ReceiptCreate {
+        format!("{root}?pageNumber=1&pageSize=1")
+    } else {
+        format!("{root}?pageSize=1")
+    };
+    let data = api.object(&route).await?;
+    let matches_target = if let Some(id) = target {
+        let field = if root.ends_with("goods-receipts") {
+            "receiptId"
+        } else {
+            "saleId"
+        };
+        data[field].as_str() == Some(id.to_string().as_str())
+    } else {
+        data["items"].is_array()
+    };
+    (api.is_current() && matches_target).then_some(data)
+}
+
+fn reviewed_baseline(record: &PendingWrite, terminal: TerminalEvidence, data: Value) -> Event {
+    let summary = if let Some(id) = record.target_id() {
+        format!(
+            "Đã tải chứng từ {id} từ máy chủ · {}.",
+            data["status"].as_str().unwrap_or("trạng thái hiện hành")
+        )
+    } else {
+        "Đã tải trang chứng từ hiện hành được phép đọc.".to_owned()
+    };
+    progress(
+        summary,
+        Some(ReviewEvidence::Baseline(terminal, data)),
+        false,
+    )
+}
+
+async fn load_baseline(api: CurrentApi, record: PendingWrite, terminal: TerminalEvidence) -> Event {
+    if let Some(data) = fetch_baseline(&api, &record).await {
+        return reviewed_baseline(&record, terminal, data);
+    }
+    progress(
+        "Không đọc được dữ liệu hiện hành với phiên này. Khóa ghi được giữ.",
+        Some(ReviewEvidence::Certificate(terminal)),
+        false,
+    )
+}
+
+async fn confirm(
+    gate: WriteGate,
+    api: CurrentApi,
+    record: PendingWrite,
+    reviewed: TerminalEvidence,
+    displayed_data: Value,
+) -> Event {
+    let retry = || {
+        progress(
+            "Chưa thể hoàn tất đối soát. Hãy kiểm tra lại thao tác gốc.",
+            None,
+            false,
+        )
+    };
+    if record.draft_id().is_some() {
+        return retry();
+    }
+    let RecoveryResult::NotExecuted(terminal) =
+        web5::resolve(&api.client, api.generation, &record).await
+    else {
+        return retry();
+    };
+    if terminal.certificate() != reviewed.certificate() {
+        return retry();
+    }
+    let Some(fresh_data) = fetch_baseline(&api, &record).await else {
+        return retry();
+    };
+    if fresh_data != displayed_data {
+        return reviewed_baseline(&record, terminal, fresh_data);
+    }
+    let Some(permit) = record.journal_kind().and_then(|kind| {
+        let baseline = AuthorizedBaseline::verified(
+            &record,
+            terminal.certificate(),
+            &api.scope,
+            kind,
+            record.target_id(),
+        )?;
+        terminal.authorize(&record, &baseline)
+    }) else {
+        return retry();
+    };
+    if !api.is_current() || !matches!(gate.release(permit).await, Ok(ReleaseResult::Released)) {
+        return retry();
+    }
+    progress(
+        "Đã xác nhận ý định cũ chưa thực hiện. Bản nháp được giữ để bạn xem lại và gửi theo thao tác mới.",
+        None,
+        true,
+    )
+}

@@ -6,6 +6,8 @@ use egui::{Event, Key, Modifiers, Ui};
 
 use crate::{
     dock::{Dock, Feature, WorkspaceTab},
+    recovery::WriteGate,
+    recovery_ui::RecoveryUi,
     session_ui::SessionUi,
     storage::{Command, Reply, Runner, layout::Layout},
 };
@@ -16,6 +18,7 @@ pub struct Shell {
     workspace: Workspace,
     runner: Option<Box<dyn Runner>>,
     session: Option<SessionUi>,
+    recovery: Option<RecoveryUi>,
     legacy_session: Option<u64>,
     saved_layout: Option<Layout>,
     saving_layout: Option<Layout>,
@@ -45,6 +48,16 @@ impl Shell {
 
     pub fn with_session(mut self, session: SessionUi) -> Self {
         self.session = Some(session);
+        self
+    }
+
+    pub fn with_recovery(
+        mut self,
+        gate: WriteGate,
+        runtime: tokio::runtime::Handle,
+        context: egui::Context,
+    ) -> Self {
+        self.recovery = Some(RecoveryUi::new(gate, runtime, context));
         self
     }
 
@@ -403,6 +416,16 @@ pub fn render(ui: &mut Ui, shell: &mut Shell) {
             .inner;
         shell.sync_connection(connection);
     }
+    if let Some(recovery) = shell.recovery.as_mut() {
+        let scope = shell
+            .workspace
+            .context()
+            .map(|context| context.scope().clone());
+        let api = scope
+            .as_ref()
+            .and_then(|scope| shell.session.as_ref()?.authorized_for(scope));
+        recovery.sync(scope, api);
+    }
     shell
         .dock
         .sync_keyboard_focus(&shell.workspace, ui.memory(|memory| memory.focused()));
@@ -458,6 +481,9 @@ pub fn render(ui: &mut Ui, shell: &mut Shell) {
                     ui.menu_button("Bản nháp cục bộ", |ui| shell.draft_menu(ui));
                 }
             });
+            if let Some(recovery) = shell.recovery.as_mut() {
+                recovery.toolbar(ui);
+            }
         });
         if shell.is_scoped() {
             ui.horizontal_wrapped(|ui| shell.draft_toolbar(ui));
@@ -473,6 +499,9 @@ pub fn render(ui: &mut Ui, shell: &mut Shell) {
     });
     shell.confirm_delete(ui.ctx());
     shell.persist_layout();
+    if let Some(recovery) = shell.recovery.as_mut() {
+        recovery.show(ui.ctx());
+    }
 }
 
 fn workspace_menu(ui: &mut Ui, shell: &mut Shell) {

@@ -1,4 +1,6 @@
-use mydmsvn_desktop::{app::configure_fonts, session_ui::SessionUi, shell::Shell, storage::Worker};
+use mydmsvn_desktop::{
+    app::configure_fonts, recovery::WriteGate, session_ui::SessionUi, shell::Shell, storage::Worker,
+};
 
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
@@ -17,8 +19,14 @@ fn main() -> eframe::Result {
                 eprintln!("MyDmsVn renderer: {:?}", render_state.adapter.get_info());
             }
             let worker = Worker::for_app(context.egui_ctx.clone())?;
-            let session = SessionUi::new(worker.runtime_handle(), context.egui_ctx.clone());
-            Ok(Box::new(Shell::with_runner(worker).with_session(session)))
+            let runtime = worker.runtime_handle();
+            let session = SessionUi::new(runtime.clone(), context.egui_ctx.clone());
+            let gate = WriteGate::new(Worker::data_directory()?.join("pending.sqlite3"));
+            Ok(Box::new(
+                Shell::with_runner(worker)
+                    .with_session(session)
+                    .with_recovery(gate, runtime, context.egui_ctx.clone()),
+            ))
         }),
     )
 }

@@ -23,7 +23,7 @@
 | RD-01A | Shell có docking, tab/split/resize, focus/shortcut và test hành vi | RD-00A | IMPLEMENTED · [Bằng chứng](rd-01a.md) |
 | RD-01B | Layout có version, nháp bền vững, đóng tab, reset và phục hồi sau restart | RD-01A; quy tắc owner/ID từ RD-00B | VERIFIED · [Bằng chứng](rd-01b.md) |
 | RD-02A | Session và HTTP adapter đúng protocol cookie/Bearer, headers, errors và DTO | RD-00B, RD-01A | VERIFIED · [Bằng chứng](rd-02a.md) |
-| RD-02B | Pending write bền vững; WEB4/WEB5; UNKNOWN; phân biệt readback Catalog/Security | RD-01B, RD-02A | NOT_STARTED |
+| RD-02B | Pending write bền vững; WEB4/WEB5; UNKNOWN; phân biệt readback Catalog/Security | RD-01B, RD-02A | VERIFIED · [Bằng chứng](rd-02b.md) |
 | RD-03 | Danh mục hàng hóa qua API thật: list, search, lookup, create/update/active | RD-02A, RD-02B | NOT_STARTED |
 | RD-04 | Danh mục kho và khách hàng; tái sử dụng form/list/lookup | RD-03 | NOT_STARTED |
 | RD-05 | Nhập hàng nhiều dòng; nháp máy/server; chốt và đối soát | RD-04, RD-02B | NOT_STARTED |

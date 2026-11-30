@@ -11,7 +11,7 @@ use crate::dto::{Failure, decode_list, decode_object, decode_success};
 
 pub use reqwest::{Method, header::HeaderMap};
 
-const MAX_REQUEST_BODY: usize = 1_048_576;
+pub(crate) const MAX_REQUEST_BODY: usize = 1_048_576;
 const MAX_AUTH_OR_ERROR_BODY: usize = 1_048_576;
 // Receipt list rows include all receipt lines. A legal 200-item page can
 // exceed the host's unrelated request and retained-operation body limits.
@@ -289,7 +289,7 @@ impl Reply {
         self.decode(decode_list)
     }
 
-    fn decode<T>(
+    pub(crate) fn decode<T>(
         &self,
         decode: impl FnOnce(&str) -> serde_json::Result<T>,
     ) -> Result<T, RequestFailure> {
