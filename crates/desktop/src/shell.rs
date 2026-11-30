@@ -6,6 +6,8 @@ use egui::{Event, Key, Modifiers, Ui};
 
 use crate::{
     dock::{Dock, Feature, WorkspaceTab},
+    network_admission::NetworkAdmission,
+    products_ui::ProductExecutor,
     recovery::WriteGate,
     recovery_ui::RecoveryUi,
     session_ui::SessionUi,
@@ -15,6 +17,7 @@ use crate::{
 #[derive(Default)]
 pub struct Shell {
     dock: Dock,
+    network: NetworkAdmission,
     workspace: Workspace,
     runner: Option<Box<dyn Runner>>,
     session: Option<SessionUi>,
@@ -125,10 +128,28 @@ impl Shell {
         }
     }
 
+    fn product_executor(&self, context: &egui::Context) -> Option<ProductExecutor> {
+        if !self.workspace.online() {
+            return None;
+        }
+        let workspace = self.workspace.context()?;
+        let api = self.session.as_ref()?.authorized_for(workspace.scope())?;
+        Some(ProductExecutor {
+            workspace,
+            api,
+            writes: self.recovery.as_ref().map(RecoveryUi::product_write_access),
+            runtime: self.runtime_handle()?,
+            context: context.clone(),
+            admission: self.network.clone(),
+        })
+    }
+
     fn has_unsaved_drafts(&self) -> bool {
-        self.workspace
-            .drafts()
-            .any(|draft| self.workspace.is_dirty(draft.id))
+        self.dock.has_unsaved_products()
+            || self
+                .workspace
+                .drafts()
+                .any(|draft| self.workspace.is_dirty(draft.id))
     }
 
     fn dispatch(&mut self, message: Message) {
@@ -494,7 +515,8 @@ pub fn render(ui: &mut Ui, shell: &mut Shell) {
         if shell.dock.tabs().next().is_none() {
             ui.label("Mở tài liệu từ menu Tính năng.");
         } else {
-            shell.dock.show(ui, &mut shell.workspace);
+            let products = shell.product_executor(ui.ctx());
+            shell.dock.show(ui, &mut shell.workspace, products.as_ref());
         }
     });
     shell.confirm_delete(ui.ctx());

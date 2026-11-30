@@ -10,6 +10,7 @@ use egui_dock::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    products_ui::{ProductExecutor, ProductUi},
     sample_entry::{self, SampleEntry},
     storage::layout::{Layout, Pane, TabDescriptor},
 };
@@ -48,6 +49,7 @@ impl Feature {
 enum TabContent {
     Placeholder,
     SampleEntry(SampleEntry),
+    Products(Box<ProductUi>),
 }
 
 pub struct WorkspaceTab {
@@ -87,6 +89,7 @@ impl WorkspaceTab {
             session_generation,
             content: match descriptor.feature {
                 Feature::Receipt => TabContent::SampleEntry(SampleEntry::default()),
+                Feature::Products => TabContent::Products(Box::default()),
                 _ => TabContent::Placeholder,
             },
             control: None,
@@ -109,22 +112,34 @@ impl WorkspaceTab {
 
     fn owns_focus(&self, workspace: &Workspace, focused: Id) -> bool {
         self.control == Some(focused)
+            || matches!(&self.content, TabContent::Products(products) if products.owns_focus(focused))
             || self
                 .lines(workspace)
                 .is_some_and(|lines| sample_entry::owns_focus(self.widget_id(), lines, focused))
     }
 
+    fn has_unsaved_product(&self) -> bool {
+        matches!(&self.content, TabContent::Products(products) if products.has_unsaved_changes())
+    }
+
+    fn allow_close(&mut self) -> bool {
+        match &mut self.content {
+            TabContent::Products(products) => products.request_close(),
+            _ => true,
+        }
+    }
+
     pub fn sample_confirmations(&self) -> usize {
         match &self.content {
             TabContent::SampleEntry(entry) => entry.confirmations,
-            TabContent::Placeholder => 0,
+            TabContent::Placeholder | TabContent::Products(_) => 0,
         }
     }
 
     pub fn window_action_count(&self) -> usize {
         match &self.content {
             TabContent::SampleEntry(entry) => entry.action_count,
-            TabContent::Placeholder => 0,
+            TabContent::Placeholder | TabContent::Products(_) => 0,
         }
     }
 }
@@ -247,10 +262,24 @@ impl Dock {
         self.activate(ids[(active + step) % ids.len()]);
     }
 
+    pub(crate) fn has_unsaved_products(&self) -> bool {
+        self.tabs().any(WorkspaceTab::has_unsaved_product)
+    }
+
     pub(crate) fn close_active(&mut self, workspace: &mut Workspace) {
-        if let Some(tab) = self
-            .active_path()
-            .and_then(|path| self.state.remove_tab(path))
+        let Some(path) = self.active_path() else {
+            return;
+        };
+        let Some(tab) = self
+            .state
+            .leaf_mut(path.node_path())
+            .ok()
+            .and_then(|leaf| leaf.tabs.get_mut(path.tab.0))
+        else {
+            return;
+        };
+        if tab.allow_close()
+            && let Some(tab) = self.state.remove_tab(path)
         {
             workspace.update(Message::CloseTab(tab.id));
             self.restore_active();
@@ -304,7 +333,12 @@ impl Dock {
         }
     }
 
-    pub(crate) fn show(&mut self, ui: &mut Ui, workspace: &mut Workspace) {
+    pub(crate) fn show(
+        &mut self,
+        ui: &mut Ui,
+        workspace: &mut Workspace,
+        products: Option<&ProductExecutor>,
+    ) {
         let previous = self.active_tab().map(WorkspaceTab::id);
         DockArea::new(&mut self.state)
             .style(egui_dock::Style::from_egui(ui.style()))
@@ -313,6 +347,7 @@ impl Dock {
                 &mut WorkspaceViewer {
                     restore_focus: &mut self.restore_focus,
                     workspace,
+                    products,
                 },
             );
         if self.active_tab().map(WorkspaceTab::id) != previous {
@@ -344,6 +379,7 @@ impl Dock {
 struct WorkspaceViewer<'a> {
     restore_focus: &'a mut Option<TabId>,
     workspace: &'a mut Workspace,
+    products: Option<&'a ProductExecutor>,
 }
 
 impl TabViewer for WorkspaceViewer<'_> {
@@ -375,6 +411,13 @@ impl TabViewer for WorkspaceViewer<'_> {
                 }
                 status.id
             }
+            TabContent::Products(products) => {
+                let services = self.products.map(|runtime| runtime.for_tab(tab.id));
+                egui::ScrollArea::vertical()
+                    .id_salt(id.with("products-content"))
+                    .show(ui, |ui| products.show(ui, id, restore, services.as_ref()))
+                    .inner
+            }
             TabContent::SampleEntry(entry) => {
                 let mut lines = lines.expect("open Receipt has a draft");
                 let action = entry.show(ui, id, restore, &mut lines);
@@ -386,8 +429,12 @@ impl TabViewer for WorkspaceViewer<'_> {
     }
 
     fn on_close(&mut self, tab: &mut Self::Tab) -> OnCloseResponse {
-        self.workspace.update(Message::CloseTab(tab.id));
-        OnCloseResponse::Close
+        if tab.allow_close() {
+            self.workspace.update(Message::CloseTab(tab.id));
+            OnCloseResponse::Close
+        } else {
+            OnCloseResponse::Focus
+        }
     }
 
     fn allowed_in_windows(&self, _tab: &mut Self::Tab) -> bool {

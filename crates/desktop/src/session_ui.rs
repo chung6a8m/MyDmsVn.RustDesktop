@@ -97,7 +97,7 @@ impl SessionUi {
         {
             let discard = ui
                 .horizontal_wrapped(|ui| {
-                    ui.label("Phạm vi máy chủ đã thay đổi. Lưu nháp cục bộ trước khi chuyển.");
+                    ui.label("Phạm vi máy chủ đã thay đổi. Bạn còn nội dung chưa lưu.");
                     ui.button("Chuyển phạm vi và bỏ thay đổi chưa lưu")
                         .clicked()
                 })
@@ -191,7 +191,9 @@ impl SessionUi {
         }
         if let Some(next) = self.confirmation {
             ui.horizontal_wrapped(|ui| {
-                ui.label("Còn bản nháp chưa lưu. Lưu cục bộ để giữ thay đổi trước khi đổi phiên.");
+                ui.label(
+                    "Bạn còn nội dung chưa lưu. Lưu hoặc giữ lại nội dung trước khi đổi phiên.",
+                );
                 let label = if next == Command::Logout {
                     "Đăng xuất và bỏ thay đổi chưa lưu"
                 } else {

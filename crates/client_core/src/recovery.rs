@@ -285,10 +285,13 @@ impl PendingWrite {
             && (!matches!(
                 self.kind,
                 PendingKind::Readback(ReadbackKind::CatalogCreate(_))
-            ) || code.is_empty()
-                || code.trim() != code
-                || code.encode_utf16().count() > 128
-                || code.chars().any(char::is_control))
+            ) || !code.chars().any(|character| {
+                !matches!(
+                    character,
+                    ' ' | '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | '\u{a0}'
+                )
+            }) || code.encode_utf16().count() > 128
+                || code.contains('\0'))
         {
             return Err(InvalidRecord::ReadbackCode);
         }

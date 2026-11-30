@@ -72,7 +72,7 @@ pub(crate) fn identity(
         let raw = fields.0.get("code").ok_or(FreezeError::InvalidRequest)?;
         let code: String =
             serde_json::from_str(raw.get()).map_err(|_| FreezeError::InvalidRequest)?;
-        Some(code.trim().to_owned())
+        Some(code)
     } else {
         None
     };

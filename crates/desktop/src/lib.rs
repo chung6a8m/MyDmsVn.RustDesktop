@@ -1,6 +1,8 @@
 pub mod app;
 mod business_grid;
 pub mod dock;
+mod network_admission;
+mod products_ui;
 pub mod recovery;
 mod recovery_ui;
 mod sample_entry;

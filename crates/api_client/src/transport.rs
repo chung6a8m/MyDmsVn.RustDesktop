@@ -7,7 +7,7 @@ use reqwest::{
 };
 use serde::de::DeserializeOwned;
 
-use crate::dto::{Failure, decode_list, decode_object, decode_success};
+use crate::dto::{ApiError, Failure, decode_list, decode_object, decode_success};
 
 pub use reqwest::{Method, header::HeaderMap};
 
@@ -62,10 +62,67 @@ pub enum Delivery {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ProductFieldError {
+    Required,
+    MaximumLength,
+    InvalidCharacter,
+    InvalidValue,
+    Duplicate,
+}
+
+/// Product forms retain bounded names and reasons from the pinned envelope.
+/// Host message text and arbitrary field paths never reach the UI.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ProductFieldErrors {
+    pub code: Option<ProductFieldError>,
+    pub name: Option<ProductFieldError>,
+    pub unit: Option<ProductFieldError>,
+    pub is_active: Option<ProductFieldError>,
+}
+
+impl ProductFieldErrors {
+    pub fn is_empty(self) -> bool {
+        self == Self::default()
+    }
+
+    fn from_host(status: u16, error: &ApiError) -> Self {
+        use ProductFieldError::{
+            Duplicate, InvalidCharacter, InvalidValue, MaximumLength, Required,
+        };
+
+        let mut fields = Self::default();
+        for detail in &error.details {
+            let target = match detail.field.as_deref() {
+                Some("code") => &mut fields.code,
+                Some("name") => &mut fields.name,
+                Some("unit") => &mut fields.unit,
+                Some("isActive") => &mut fields.is_active,
+                _ => continue,
+            };
+            let reason = match (status, error.code.as_str(), detail.code.as_str()) {
+                (400, "ValidationError", "Validation.Required") => Required,
+                (400, "ValidationError", "Validation.MaximumLength") => MaximumLength,
+                (400, "ValidationError", "Validation.InvalidCharacter") => InvalidCharacter,
+                (400, "ValidationError", "Validation.InvalidValue") => InvalidValue,
+                (409, "Product.DuplicateCode", "Product.DuplicateCode")
+                    if detail.field.as_deref() == Some("code") =>
+                {
+                    Duplicate
+                }
+                _ => continue,
+            };
+            target.get_or_insert(reason);
+        }
+        fields
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RequestFailure {
     pub error: ClientError,
     pub delivery: Delivery,
     host_code: Option<&'static str>,
+    product_fields: ProductFieldErrors,
 }
 
 impl RequestFailure {
@@ -74,6 +131,7 @@ impl RequestFailure {
             error,
             delivery,
             host_code: None,
+            product_fields: ProductFieldErrors::default(),
         }
     }
 
@@ -81,6 +139,10 @@ impl RequestFailure {
     /// results. Unknown server text is neither stored nor used as UI copy.
     pub fn host_code(self) -> Option<&'static str> {
         self.host_code
+    }
+
+    pub fn product_fields(self) -> ProductFieldErrors {
+        self.product_fields
     }
 
     fn with_host_code(mut self, code: &str) -> Self {
@@ -100,6 +162,8 @@ impl RequestFailure {
             "Operation.Unavailable",
             "GoodsReceipt.ConcurrencyConflict",
             "SalesReceipt.ConcurrencyConflict",
+            "Product.DuplicateCode",
+            "Product.NotFound",
         ]
         .into_iter()
         .find(|known| *known == code);
@@ -308,6 +372,8 @@ impl Reply {
             (409, _) => ClientError::Conflict,
             (status, _) => ClientError::Http(status),
         };
-        Err(received(error).with_host_code(&failure.error.code))
+        let mut classified = received(error).with_host_code(&failure.error.code);
+        classified.product_fields = ProductFieldErrors::from_host(self.status, &failure.error);
+        Err(classified)
     }
 }

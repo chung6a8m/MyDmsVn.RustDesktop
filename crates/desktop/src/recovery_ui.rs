@@ -1,7 +1,15 @@
-use std::future::Future;
+use std::{
+    future::Future,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+};
 
 use api_client::{
     auth::{Phase, ProtectedRequest, SessionClient},
+    dto::Product,
+    products,
     web4::{self, OriginalOutcome, RecoveryResult},
     web5::{self, TerminalEvidence},
 };
@@ -13,7 +21,9 @@ use egui::{Context, Ui};
 use serde_json::Value;
 use tokio::{runtime::Handle, sync::oneshot};
 
-use crate::{recovery::WriteGate, storage::pending::ReleaseResult};
+use crate::{
+    products_ui::ProductWriteAccess, recovery::WriteGate, storage::pending::ReleaseResult,
+};
 
 #[derive(Clone)]
 pub(crate) struct CurrentApi {
@@ -75,6 +85,8 @@ pub(crate) struct RecoveryUi {
     evidence: Option<ReviewEvidence>,
     pending: Option<oneshot::Receiver<Event>>,
     api: Option<CurrentApi>,
+    write_revision: Arc<AtomicU64>,
+    observed_write_revision: u64,
 }
 
 impl RecoveryUi {
@@ -94,6 +106,8 @@ impl RecoveryUi {
             evidence: None,
             pending: None,
             api: None,
+            write_revision: Arc::new(AtomicU64::new(0)),
+            observed_write_revision: 0,
         }
     }
 
@@ -111,9 +125,26 @@ impl RecoveryUi {
             self.document = None;
             self.evidence = None;
             self.pending = None;
+            self.observed_write_revision = self.write_revision.load(Ordering::Acquire);
             self.inspect();
         }
         self.poll();
+        let revision = self.write_revision.load(Ordering::Acquire);
+        if self.pending.is_none() && self.observed_write_revision != revision {
+            self.observed_write_revision = revision;
+            self.inspect();
+        }
+    }
+
+    pub(crate) fn product_write_access(&self) -> ProductWriteAccess {
+        ProductWriteAccess {
+            gate: self.gate.clone(),
+            revision: Arc::clone(&self.write_revision),
+            open: self.pending.is_none()
+                && !self.fault
+                && matches!(self.fence, Some(Fence::Clear))
+                && self.observed_write_revision == self.write_revision.load(Ordering::Acquire),
+        }
     }
 
     fn start(&mut self, action: impl Future<Output = Event> + Send + 'static) {
@@ -395,6 +426,20 @@ async fn readback(api: &CurrentApi, record: &PendingWrite) -> Option<String> {
             roles.len(),
         ));
     };
+    if resource == "/api/v1/catalog/products" {
+        let item = readback_product(api, record).await?;
+        let active = if item.is_active {
+            "Đang dùng"
+        } else {
+            "Đã ngừng"
+        };
+        return Some(format!(
+            "{} · {} · {active} · ID {}.",
+            item.code,
+            item.name,
+            item.id.get()
+        ));
+    }
     let item = if let Some(target) = record.target_id() {
         let item = api.object(&format!("{resource}/{target}")).await?;
         (item["id"].as_i64() == Some(target)).then_some(item)?
@@ -423,6 +468,42 @@ async fn readback(api: &CurrentApi, record: &PendingWrite) -> Option<String> {
         "Đã ngừng"
     };
     Some(format!("{code} · {name} · {active} · ID {id}."))
+}
+
+async fn readback_product(api: &CurrentApi, record: &PendingWrite) -> Option<Product> {
+    if let Some(id) = record.target_id() {
+        return products::get(
+            &api.client,
+            api.generation,
+            &api.scope,
+            i32::try_from(id).ok()?,
+        )
+        .await
+        .ok();
+    }
+    let code = record.readback_code()?;
+    const PAGE_SIZE: i32 = 200;
+    const MAX_PAGES: i32 = 5;
+    for page in 1..=MAX_PAGES {
+        let observed = products::list(
+            &api.client,
+            api.generation,
+            &api.scope,
+            Some(code.trim()),
+            page,
+            PAGE_SIZE,
+            true,
+        )
+        .await
+        .ok()?;
+        if let Some(item) = observed.items.into_iter().find(|item| item.code == code) {
+            return Some(item);
+        }
+        if i64::from(page) * i64::from(PAGE_SIZE) >= observed.total_count {
+            break;
+        }
+    }
+    None
 }
 
 fn observed_identities(items: &[Value], id: &str, name: &str) -> String {

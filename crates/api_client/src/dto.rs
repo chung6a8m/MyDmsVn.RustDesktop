@@ -58,7 +58,9 @@ fn object<'de, D: Deserializer<'de>, T: Deserialize<'de>>(de: D) -> Result<T, D:
     Object::<T>::deserialize(de).map(|value| value.0)
 }
 
-fn objects<'de, D: Deserializer<'de>, T: Deserialize<'de>>(de: D) -> Result<Vec<T>, D::Error> {
+pub(crate) fn objects<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    de: D,
+) -> Result<Vec<T>, D::Error> {
     Vec::<Object<T>>::deserialize(de).map(|values| values.into_iter().map(|item| item.0).collect())
 }
 
@@ -148,7 +150,7 @@ pub struct Capabilities {
     pub post: Option<bool>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProductSaveRequest {
     pub code: String,
@@ -156,7 +158,7 @@ pub struct ProductSaveRequest {
     pub unit: String,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Product {
     pub id: PositiveInt32,

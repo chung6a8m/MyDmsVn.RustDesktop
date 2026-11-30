@@ -2,7 +2,7 @@ use client_core::{
     drafts::Scope,
     recovery::{
         AuthorizedBaseline, Catalog, DispatchPermit, JournalIdentity, OperationKind, PendingWrite,
-        ReadbackKind, RecoveryProtocol, TerminalCertificate,
+        ReadbackKind, RecoveryProtocol, StoredPending, TerminalCertificate,
     },
 };
 
@@ -244,19 +244,50 @@ fn not_executed_requires_web5_terminal_certificate_and_matching_fresh_baseline()
 
 #[test]
 fn unjournalled_readback_has_validated_hints_and_cannot_mint_a_recovery_release() {
+    const RAW_CODE: &str = " \tSKU-42 \n";
     let prepared = PendingWrite::readback(
         scope(42),
         ReadbackKind::CatalogCreate(Catalog::Products),
         None,
         FINGERPRINT.into(),
-        Some("SKU-42".into()),
+        Some(RAW_CODE.into()),
     )
     .unwrap();
     let pending = prepared.record();
     assert_eq!(pending.protocol(), RecoveryProtocol::Readback);
     assert_eq!(pending.method(), "POST");
     assert_eq!(pending.route_scope(), "/api/v1/catalog/products");
-    assert_eq!(pending.readback_code(), Some("SKU-42"));
+    assert_eq!(pending.readback_code(), Some(RAW_CODE));
+    let restored = PendingWrite::restore(StoredPending {
+        scope: pending.scope().clone(),
+        operation_id: &pending.operation_id().to_string(),
+        protocol: pending.protocol(),
+        kind: pending.kind(),
+        method: pending.method(),
+        route_scope: pending.route_scope(),
+        target_id: pending.target_id(),
+        fingerprint: pending.fingerprint().to_owned(),
+        draft_id: None,
+        readback_code: pending.readback_code().map(str::to_owned),
+    })
+    .unwrap();
+    assert_eq!(restored.readback_code(), Some(RAW_CODE));
+    for invalid in [
+        " \t\u{a0}".to_owned(),
+        "SKU\0-42".to_owned(),
+        "😊".repeat(65),
+    ] {
+        assert!(
+            PendingWrite::readback(
+                scope(42),
+                ReadbackKind::CatalogCreate(Catalog::Products),
+                None,
+                FINGERPRINT.into(),
+                Some(invalid),
+            )
+            .is_err()
+        );
+    }
     assert!(
         pending
             .committed(identity(journal(RecoveryProtocol::Web5).record()), TARGET)

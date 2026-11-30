@@ -638,7 +638,7 @@ async fn readback_dispatch_sends_only_the_frozen_body_once_without_protocol_head
     use crate::readback::FrozenReadback;
     use client_core::recovery::{Catalog, ReadbackKind};
 
-    const BODY: &str = r#"{"name":"Demo","code":"RD-FENCE-7","unit":"cái"}"#;
+    const BODY: &str = r#"{"name":"Demo","code":"  RD-FENCE-7  ","unit":"cái"}"#;
     let (mut server, client) = Mock::start().await;
     let session = sign_in(&client, &mut server, 300).await;
     let generation = session.generation;
@@ -650,7 +650,7 @@ async fn readback_dispatch_sends_only_the_frozen_body_once_without_protocol_head
     let (_, invalid_prepared) = FrozenReadback::new(scope.clone(), kind, None, BODY).unwrap();
     let (mutation, prepared) = FrozenReadback::new(scope, kind, None, BODY).unwrap();
     let record = prepared.record().clone();
-    assert_eq!(record.readback_code(), Some("RD-FENCE-7"));
+    assert_eq!(record.readback_code(), Some("  RD-FENCE-7  "));
     let invalid_permit = invalid_prepared.admit();
     let permit = prepared.admit();
     let invalid = client
@@ -707,6 +707,313 @@ async fn readback_dispatch_sends_only_the_frozen_body_once_without_protocol_head
         replay,
         RequestFailure::new(ClientError::Busy, Delivery::MaybeSent)
     );
+    server.no_requests().await;
+}
+
+#[tokio::test]
+async fn product_reads_follow_numbered_paging_lookup_and_exact_permission_keys() {
+    use crate::products;
+
+    let (mut server, client) = Mock::start().await;
+    let session = sign_in(&client, &mut server, 300).await;
+    let generation = session.generation;
+    let scope = session.scope.unwrap();
+    let task = {
+        let client = client.clone();
+        let scope = scope.clone();
+        spawn(async move {
+            products::list(&client, generation, &scope, Some("trà + &"), 3, 20, true).await
+        })
+    };
+    let request = server.next(
+        "GET /api/v1/catalog/products?search=tr%C3%A0+%2B+%26&pageNumber=3&pageSize=20&includeInactive=true",
+    ).await;
+    request.bearer("mockBearerOne");
+    assert!(request.body.is_empty());
+    request.respond(
+        "200 OK",
+        "",
+        &json!({"data":{
+            "items":[{"id":7,"code":"P1","name":"Trà","unit":"kg","isActive":false}],
+            "pageNumber":3,"pageSize":20,"totalCount":9007199254740993_i64
+        }}),
+    );
+    let page = task.await.unwrap().unwrap();
+    assert_eq!(page.total_count, 9007199254740993_i64);
+    assert!(!page.items[0].is_active);
+
+    let task = {
+        let client = client.clone();
+        let scope = scope.clone();
+        spawn(async move { products::lookup(&client, generation, &scope, None, 5).await })
+    };
+    let request = server
+        .next("GET /api/v1/catalog/products/lookup?limit=5")
+        .await;
+    request.respond(
+        "200 OK",
+        "",
+        &json!({"data":[
+            {"id":7,"code":"P1","name":"Trà","isActive":true},
+            {"id":8,"code":"P2","name":"Trà","isActive":true}
+        ]}),
+    );
+    let rows = task.await.unwrap().unwrap();
+    assert_eq!(rows[0].name, rows[1].name);
+    assert_ne!(rows[0].id, rows[1].id);
+
+    let task = spawn(async move { products::permissions(&client, generation, &scope).await });
+    let request = server
+        .next("GET /api/v1/security/permissions/check?key=Catalog.Products.Read")
+        .await;
+    request.bearer("mockBearerOne");
+    request.respond(
+        "200 OK",
+        "",
+        &json!({"data":{"permissionKey":"Catalog.Products.Read","isAllowed":true}}),
+    );
+    let request = server
+        .next("GET /api/v1/security/permissions/check?key=Catalog.Products.Write")
+        .await;
+    request.bearer("mockBearerOne");
+    request.respond(
+        "200 OK",
+        "",
+        &json!({"data":{"permissionKey":"Catalog.Products.Write","isAllowed":false}}),
+    );
+    let permissions = task.await.unwrap().unwrap();
+    assert!(permissions.read);
+    assert!(!permissions.write);
+    server.no_requests().await;
+}
+
+#[tokio::test]
+async fn product_reads_reject_another_page_id_or_permission() {
+    use crate::products;
+
+    let (mut server, client) = Mock::start().await;
+    let session = sign_in(&client, &mut server, 300).await;
+    let generation = session.generation;
+    let scope = session.scope.unwrap();
+    let error = products::list(
+        &client,
+        generation,
+        &scope,
+        Some("bad\0search"),
+        1,
+        25,
+        false,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.delivery, Delivery::NotSent);
+    let error = products::lookup(&client, generation, &scope, None, 201)
+        .await
+        .unwrap_err();
+    assert_eq!(error.delivery, Delivery::NotSent);
+
+    let task = {
+        let client = client.clone();
+        let scope = scope.clone();
+        spawn(async move { products::list(&client, generation, &scope, None, 2, 25, false).await })
+    };
+    let request = server
+        .next("GET /api/v1/catalog/products?pageNumber=2&pageSize=25&includeInactive=false")
+        .await;
+    request.respond(
+        "200 OK",
+        "",
+        &json!({"data":{"items":[],"pageNumber":1,"pageSize":25,"totalCount":0}}),
+    );
+    assert_eq!(
+        task.await.unwrap().unwrap_err().error,
+        ClientError::Protocol
+    );
+
+    let task = {
+        let client = client.clone();
+        let scope = scope.clone();
+        spawn(async move { products::get(&client, generation, &scope, 7).await })
+    };
+    let request = server.next("GET /api/v1/catalog/products/7").await;
+    request.respond(
+        "200 OK",
+        "",
+        &json!({"data":{"id":8,"code":"P1","name":"Trà","unit":"kg","isActive":true}}),
+    );
+    assert_eq!(
+        task.await.unwrap().unwrap_err().error,
+        ClientError::Protocol
+    );
+
+    let task = spawn(async move { products::permissions(&client, generation, &scope).await });
+    let request = server
+        .next("GET /api/v1/security/permissions/check?key=Catalog.Products.Read")
+        .await;
+    request.respond(
+        "200 OK",
+        "",
+        &json!({"data":{"permissionKey":"Catalog.Products.Write","isAllowed":true}}),
+    );
+    assert_eq!(
+        task.await.unwrap().unwrap_err().error,
+        ClientError::Protocol
+    );
+    server.no_requests().await;
+}
+
+#[tokio::test]
+async fn product_writes_use_permitted_routes_and_close_allowlists() {
+    use crate::{
+        dto::ProductSaveRequest,
+        products::{FrozenProductMutation, ProductMutation, ProductMutationAck},
+    };
+
+    let (mut server, client) = Mock::start().await;
+    let session = sign_in(&client, &mut server, 300).await;
+    let generation = session.generation;
+    let scope = session.scope.unwrap();
+    let form = || ProductSaveRequest {
+        code: "P1".into(),
+        name: "Trà".into(),
+        unit: "kg".into(),
+    };
+    let saved = json!({"data":{"id":7,"code":"P1","name":"Trà","unit":"kg","isActive":true}});
+    for (mutation, route, body) in [
+        (
+            ProductMutation::Create(form()),
+            "POST /api/v1/catalog/products",
+            json!({"code":"P1","name":"Trà","unit":"kg"}),
+        ),
+        (
+            ProductMutation::Update {
+                id: 7,
+                body: form(),
+            },
+            "PUT /api/v1/catalog/products/7",
+            json!({"code":"P1","name":"Trà","unit":"kg"}),
+        ),
+        (
+            ProductMutation::SetActive {
+                id: 7,
+                is_active: false,
+            },
+            "PUT /api/v1/catalog/products/7/active",
+            json!({"isActive":false}),
+        ),
+    ] {
+        let (frozen, prepared) = FrozenProductMutation::new(scope.clone(), mutation).unwrap();
+        let sender = client.clone();
+        let task = spawn(async move {
+            frozen
+                .dispatch(&prepared.admit(), &sender, generation)
+                .await
+        });
+        let request = server.next(route).await;
+        request.bearer("mockBearerOne");
+        assert!(request.headers["origin"] == server.origin);
+        assert!(!request.headers.contains_key("idempotency-key"));
+        assert_eq!(
+            serde_json::from_slice::<Value>(&request.body).unwrap(),
+            body
+        );
+        let active = route.ends_with("/active");
+        let empty = json!({"data":{}});
+        request.respond("200 OK", "", if active { &empty } else { &saved });
+        let ack = task.await.unwrap().unwrap();
+        if active {
+            assert_eq!(ack, ProductMutationAck::ActiveChanged);
+        } else {
+            assert!(matches!(ack, ProductMutationAck::Saved(product) if product.id.get() == 7));
+        }
+    }
+
+    let (frozen, prepared) = FrozenProductMutation::new(
+        scope,
+        ProductMutation::Update {
+            id: 7,
+            body: form(),
+        },
+    )
+    .unwrap();
+    let task = spawn(async move {
+        frozen
+            .dispatch(&prepared.admit(), &client, generation)
+            .await
+    });
+    let request = server.next("PUT /api/v1/catalog/products/7").await;
+    let mut different = saved;
+    different["data"]["id"] = json!(8);
+    request.respond("200 OK", "", &different);
+    assert_eq!(
+        task.await.unwrap().unwrap_err(),
+        RequestFailure::new(ClientError::Protocol, Delivery::Response(200))
+    );
+    server.no_requests().await;
+}
+
+#[tokio::test]
+async fn product_field_failures_retain_only_bounded_host_codes_and_names() {
+    use crate::{
+        dto::ProductSaveRequest,
+        products::{FrozenProductMutation, ProductFieldError, ProductMutation},
+    };
+
+    let (mut server, client) = Mock::start().await;
+    let session = sign_in(&client, &mut server, 300).await;
+    let generation = session.generation;
+    let scope = session.scope.unwrap();
+    let form = || ProductSaveRequest {
+        code: "P1".into(),
+        name: "Trà".into(),
+        unit: "kg".into(),
+    };
+    let send = || {
+        let (frozen, prepared) =
+            FrozenProductMutation::new(scope.clone(), ProductMutation::Create(form())).unwrap();
+        let client = client.clone();
+        spawn(async move {
+            frozen
+                .dispatch(&prepared.admit(), &client, generation)
+                .await
+        })
+    };
+    let task = send();
+    let request = server.next("POST /api/v1/catalog/products").await;
+    request.respond("400 Bad Request", "", &json!({"error":{
+        "code":"ValidationError","message":PASSWORD,"correlationId":"product-fixture","details":[
+            {"code":"Validation.Required","message":PASSWORD,"field":"name"},
+            {"code":"Validation.MaximumLength","message":PASSWORD,"field":"unit"},
+            {"code":"Unexpected.Secret","message":PASSWORD,"field":"code"},
+            {"code":"Validation.Required","message":PASSWORD,"field":"password"}
+        ]
+    }}));
+    let failure = task.await.unwrap().unwrap_err();
+    assert_eq!(failure.delivery, Delivery::Response(400));
+    let fields = failure.product_fields();
+    assert_eq!(fields.name, Some(ProductFieldError::Required));
+    assert_eq!(fields.unit, Some(ProductFieldError::MaximumLength));
+    assert_eq!(fields.code, None);
+    assert!(!format!("{failure:?} {failure}").contains(PASSWORD));
+
+    let task = send();
+    let request = server.next("POST /api/v1/catalog/products").await;
+    request.respond(
+        "409 Conflict",
+        "",
+        &json!({"error":{
+            "code":"Product.DuplicateCode","message":PASSWORD,
+            "details":[{"code":"Product.DuplicateCode","field":"code","message":PASSWORD}]
+        }}),
+    );
+    let failure = task.await.unwrap().unwrap_err();
+    assert_eq!(failure.delivery, Delivery::Response(409));
+    assert_eq!(failure.host_code(), Some("Product.DuplicateCode"));
+    assert_eq!(
+        failure.product_fields().code,
+        Some(ProductFieldError::Duplicate)
+    );
+    assert!(!format!("{failure:?} {failure}").contains(PASSWORD));
     server.no_requests().await;
 }
 
