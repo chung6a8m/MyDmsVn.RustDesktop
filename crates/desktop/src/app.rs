@@ -17,7 +17,7 @@ pub struct App {
     committed: String,
     commit_count: u32,
     quantity_error: bool,
-    composing: bool,
+    composing_editor: Option<egui::Id>,
     clock: Box<dyn Fn() -> Duration>,
     effects: Box<dyn FnMut(QuantityAccepted)>,
 }
@@ -40,7 +40,7 @@ impl App {
             committed: String::new(),
             commit_count: 0,
             quantity_error: false,
-            composing: false,
+            composing_editor: None,
             clock: Box::new(clock),
             effects: Box::new(effects),
         }
@@ -105,16 +105,20 @@ impl eframe::App for App {
 }
 
 pub fn render(ui: &mut Ui, app: &mut App) {
+    let focused = ui.memory(|memory| memory.focused());
+    if app.composing_editor != focused {
+        app.composing_editor = None;
+    }
     let block_editor_keys = ui.input(|input| {
-        let mut block = app.composing;
+        let mut block = app.composing_editor.is_some();
         for event in &input.events {
             match event {
                 Event::Ime(ImeEvent::Preedit { text, .. }) => {
-                    app.composing = !text.is_empty();
-                    block |= app.composing;
+                    app.composing_editor = if text.is_empty() { None } else { focused };
+                    block = true;
                 }
                 Event::Ime(ImeEvent::Commit(_)) => {
-                    app.composing = false;
+                    app.composing_editor = None;
                     block = true;
                 }
                 _ => {}
@@ -132,19 +136,37 @@ pub fn render(ui: &mut Ui, app: &mut App) {
         ui.add_space(8.0);
 
         let quantity_id = ui.make_persistent_id("spike_quantity");
-        let quantity_focused = ui.memory(|memory| {
-            memory.has_focus(quantity_id) || memory.had_focus_last_frame(quantity_id)
+        let escape_from_quantity = ui.memory(|memory| {
+            focused == Some(quantity_id)
+                || (focused.is_none() && memory.had_focus_last_frame(quantity_id))
         });
-        let (enter, escape) = if quantity_focused && !block_editor_keys {
+        let (mut enter, mut escape) = (false, false);
+        if !block_editor_keys {
             ui.input_mut(|input| {
-                (
-                    input.consume_key(Modifiers::NONE, Key::Enter),
-                    input.consume_key(Modifiers::NONE, Key::Escape),
-                )
-            })
-        } else {
-            (false, false)
-        };
+                input.events.retain(|event| match event {
+                    Event::Key {
+                        key: Key::Enter,
+                        pressed: true,
+                        repeat,
+                        modifiers,
+                        ..
+                    } if focused == Some(quantity_id) && *modifiers == Modifiers::NONE => {
+                        enter |= !repeat;
+                        false
+                    }
+                    Event::Key {
+                        key: Key::Escape,
+                        pressed: true,
+                        modifiers,
+                        ..
+                    } if escape_from_quantity && *modifiers == Modifiers::NONE => {
+                        escape = true;
+                        false
+                    }
+                    _ => true,
+                });
+            });
+        }
 
         TableBuilder::new(ui)
             .striped(true)

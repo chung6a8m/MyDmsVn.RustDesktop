@@ -1,6 +1,6 @@
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
-use egui::{Event, ImeEvent, Key};
+use egui::{Event, ImeEvent, Key, Modifiers};
 use egui_kittest::{Harness, kittest::Queryable};
 use mydmsvn_desktop::app::{App, QuantityAccepted, configure_fonts, render};
 
@@ -34,9 +34,19 @@ fn keyboard_edits_and_ime_confirmation_share_the_native_view() {
     assert!(harness.get_by_label("Số lượng").is_focused());
     harness.event(Event::Text("1.2500".into()));
     harness.run();
-    harness.key_press(Key::Enter);
+    harness.key_down(Key::Enter);
+    harness.run();
+    harness.key_down(Key::Enter);
+    harness.run();
+    harness.key_up(Key::Enter);
     harness.run();
     assert_eq!(harness.state().committed_quantity(), "1.2500");
+    assert_eq!(harness.state().commit_count(), 1);
+
+    harness.key_press_modifiers(Modifiers::ALT, Key::Enter);
+    harness.key_press_modifiers(Modifiers::SHIFT, Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().commit_count(), 1);
 
     harness.get_by_label("Số lượng").click();
     harness.event(Event::Text("9".into()));
@@ -65,6 +75,28 @@ fn keyboard_edits_and_ime_confirmation_share_the_native_view() {
             at: Duration::from_secs(2)
         }]
     );
+}
+
+#[test]
+fn leaving_an_editor_drops_abandoned_composition() {
+    let mut harness = Harness::builder()
+        .with_size((640.0, 320.0))
+        .with_context_setup(configure_fonts)
+        .build_ui_state(render, App::default());
+    harness.get_by_label("Tên mặt hàng").click();
+    harness.run();
+    harness.event(Event::Ime(ImeEvent::Preedit {
+        text: "ệ".into(),
+        active_range_chars: None,
+    }));
+    harness.run();
+
+    harness.get_by_label("Số lượng").click();
+    harness.run();
+    harness.event(Event::Text("2.5".into()));
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().committed_quantity(), "2.5");
 }
 
 #[cfg(windows)]

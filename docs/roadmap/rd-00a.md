@@ -22,3 +22,7 @@ Font lấy từ [Google Fonts](https://github.com/google/fonts/tree/2984c575fdce
 Cửa sổ debug và release mở thành công. Adapter native là NVIDIA GeForce RTX 3050 Laptop GPU, Vulkan, driver 616.92. Qua UI Automation trên bản debug, nhập Unicode “Cà phê sữa”, chuyển ô bằng Tab, nhập `12.3750`, xác nhận bằng Enter và dùng Escape để hoàn tác phần nhập tiếp. Cây accessibility xác nhận văn bản, số đã xác nhận và giá trị được phục hồi.
 
 NOT_RUN cho xác nhận Enter trong composition của bộ gõ đang chạy trên Windows. Harness đã thử sự kiện preedit/commit mô phỏng. Lần thử phím qua công cụ điều khiển desktop trên release bị timeout trước khi đọc được kết quả.
+
+## Bổ sung sau review
+
+Harness tái hiện hai lỗi trước khi sửa. Giữ Enter xác nhận hai lần và chuyển ô sau preedit dang dở chặn Enter ở ô mới. Cả hai ca đạt sau khi giới hạn Enter ở lần nhấn đầu, đúng ô đang focus và gắn composition với ô đó. Harness cũng kiểm tra Alt/Shift+Enter. Chạy lại fmt, Clippy, bốn test, snapshot và build Windows đều đạt. SHA-256 của executable sau lần sửa này là `2c0790632b56f68430b05c488e5058d52b528268b8e3cac7ff132f81002c2353`.
