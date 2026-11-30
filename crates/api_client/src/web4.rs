@@ -160,6 +160,10 @@ impl CommittedOutcome {
     pub fn data(&self) -> &OriginalOutcome {
         &self.data
     }
+
+    pub(crate) fn into_data(self) -> OriginalOutcome {
+        self.data
+    }
 }
 
 fn decode_acknowledgement(
@@ -289,7 +293,9 @@ fn validate_sales_draft(draft: &SalesDetail, raw: &str) -> serde_json::Result<()
     require(amount::<24, false>(draft.total_amount.as_str())? == sum)
 }
 
-fn amount<const DIGITS: usize, const POSITIVE: bool>(value: &str) -> serde_json::Result<i128> {
+pub(crate) fn amount<const DIGITS: usize, const POSITIVE: bool>(
+    value: &str,
+) -> serde_json::Result<i128> {
     let amount =
         InputDecimal::<DIGITS, POSITIVE>::try_from(value.to_owned()).map_err(|_| invalid())?;
     let (whole, fraction) = amount
@@ -305,11 +311,11 @@ fn amount<const DIGITS: usize, const POSITIVE: bool>(value: &str) -> serde_json:
     Ok(whole * 10_000 + fraction)
 }
 
-fn text(value: &str, max_utf16: usize) -> bool {
+pub(crate) fn text(value: &str, max_utf16: usize) -> bool {
     !value.contains('\0') && value.encode_utf16().count() <= max_utf16
 }
 
-fn document_number(value: &str, prefix: &str) -> bool {
+pub(crate) fn document_number(value: &str, prefix: &str) -> bool {
     value.strip_prefix(prefix).is_some_and(|digits| {
         digits.len() == 10
             && digits != "0000000000"

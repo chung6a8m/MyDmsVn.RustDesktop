@@ -194,6 +194,8 @@ impl RequestFailure {
             "Operation.ResultUnavailable",
             "Operation.Unavailable",
             "GoodsReceipt.ConcurrencyConflict",
+            "GoodsReceipt.AlreadyPosted",
+            "GoodsReceipt.NotFound",
             "SalesReceipt.ConcurrencyConflict",
             "Product.DuplicateCode",
             "Product.NotFound",

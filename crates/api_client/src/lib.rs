@@ -4,6 +4,7 @@ pub mod dto;
 pub mod fingerprint;
 pub mod products;
 pub mod readback;
+pub mod receipt;
 mod scalar;
 pub mod transport;
 pub mod web4;

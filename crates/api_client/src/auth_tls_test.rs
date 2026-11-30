@@ -17,6 +17,9 @@ use tokio_rustls::{
 
 use super::*;
 
+#[path = "receipt_tls_test.rs"]
+mod receipt_tests;
+
 const OLD: &str = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 const NEW: &str = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeef";
 const EPOCH: &str = "11111111-2222-4333-8444-555555555555";
