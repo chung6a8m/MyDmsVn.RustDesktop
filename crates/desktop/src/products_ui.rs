@@ -1,8 +1,3 @@
-use std::sync::{
-    Arc,
-    atomic::{AtomicU64, Ordering},
-};
-
 use api_client::{
     dto::{Product, ProductSaveRequest},
     products::{
@@ -20,43 +15,19 @@ use client_core::{
 };
 use egui::{Button, Id, Response, Sense, TextEdit, Ui};
 use egui_extras::{Column, TableBuilder};
-use tokio::{runtime::Handle, sync::oneshot};
+use tokio::sync::oneshot;
 
 use crate::{
-    network_admission::NetworkAdmission,
-    recovery::{DispatchResult, WriteGate},
+    network_admission::{CatalogWriteAccess, FeatureNetwork, MAX_TAB_READS, poll_reply},
+    recovery::DispatchResult,
     recovery_ui::CurrentApi,
 };
 
-const MAX_READS: usize = 2;
 const LOOKUP_LIMIT: i32 = 50;
 const BUSY: &str = "Ứng dụng đang bận. Vui lòng thử lại.";
 
-#[derive(Clone)]
-pub(crate) struct ProductWriteAccess {
-    pub(crate) gate: WriteGate,
-    pub(crate) revision: Arc<AtomicU64>,
-    pub(crate) open: bool,
-}
-
-impl ProductWriteAccess {
-    fn changed(&self, context: &egui::Context) {
-        self.revision.fetch_add(1, Ordering::AcqRel);
-        context.request_repaint();
-    }
-}
-
-pub(crate) struct ProductExecutor {
-    pub(crate) workspace: WorkspaceContext,
-    pub(crate) api: CurrentApi,
-    pub(crate) writes: Option<ProductWriteAccess>,
-    pub(crate) runtime: Handle,
-    pub(crate) context: egui::Context,
-    pub(crate) admission: NetworkAdmission,
-}
-
-impl ProductExecutor {
-    pub(crate) fn for_tab(&self, tab: TabId) -> ProductServices<'_> {
+impl FeatureNetwork {
+    pub(crate) fn product_services(&self, tab: TabId) -> ProductServices<'_> {
         ProductServices {
             view: ProductViewKey {
                 workspace: self.workspace.clone(),
@@ -69,15 +40,12 @@ impl ProductExecutor {
     }
 }
 
-impl ProductPort for ProductExecutor {
+impl ProductPort for FeatureNetwork {
     fn submit(&self, request: Request) -> bool {
-        let Some(slot) = self.admission.try_admit() else {
-            return false;
-        };
         let api = self.api.clone();
         let writes = self.writes.clone();
         let context = self.context.clone();
-        self.runtime.spawn(async move {
+        self.spawn(async move {
             match request {
                 Request::Permissions(reply) => {
                     let _ = reply
@@ -112,16 +80,13 @@ impl ProductPort for ProductExecutor {
                     let _ = reply.send(write(&api, writes.as_ref(), &context, mutation).await);
                 }
             }
-            drop(slot);
-            context.request_repaint();
-        });
-        true
+        })
     }
 }
 
 async fn write(
     api: &CurrentApi,
-    writes: Option<&ProductWriteAccess>,
+    writes: Option<&CatalogWriteAccess>,
     context: &egui::Context,
     mutation: ProductMutation,
 ) -> WriteResult {
@@ -136,16 +101,13 @@ async fn write(
         return WriteResult::NotSent(None);
     };
     let result = writes
-        .gate
-        .execute(prepared, async |permit| {
-            writes.changed(context);
+        .execute(context, prepared, async |permit| {
             frozen
                 .dispatch(permit, &api.client, api.generation)
                 .await
                 .into()
         })
         .await;
-    writes.changed(context);
     match result {
         DispatchResult::Acknowledged(ProductMutationAck::Saved(product)) => {
             WriteResult::Saved(product)
@@ -360,7 +322,7 @@ impl ProductUi {
                     self.change_filter();
                 }
                 let search_button = ui.add_enabled(
-                    can_read && self.reads.len() < MAX_READS,
+                    can_read && self.reads.len() < MAX_TAB_READS,
                     Button::new("Tìm kiếm"),
                 );
                 self.controls.push(search_button.id);
@@ -423,7 +385,7 @@ impl ProductUi {
         }
 
         if self.mode == Mode::Page {
-            let paging = self.draw_paging(ui, can_read && self.reads.len() < MAX_READS);
+            let paging = self.draw_paging(ui, can_read && self.reads.len() < MAX_TAB_READS);
             if paging != 0
                 && let Some(services) = services
             {
@@ -521,7 +483,7 @@ impl ProductUi {
             }
         }
 
-        if let Some(received) = receive(&mut self.checking) {
+        if let Some(received) = poll_reply(&mut self.checking) {
             match received {
                 Some(Ok(grants)) => {
                     self.open_to_editing = grants.write;
@@ -606,7 +568,7 @@ impl ProductUi {
         if !self.permissions.as_ref().is_some_and(|grants| grants.read) {
             return false;
         }
-        if self.reads.len() >= MAX_READS {
+        if self.reads.len() >= MAX_TAB_READS {
             self.read_status = Some(BUSY);
             return false;
         }
@@ -908,17 +870,7 @@ impl ProductUi {
     }
 }
 
-fn receive<T>(receiver: &mut Option<oneshot::Receiver<T>>) -> Option<Option<T>> {
-    let result = match receiver.as_mut()?.try_recv() {
-        Ok(result) => Some(result),
-        Err(oneshot::error::TryRecvError::Empty) => return None,
-        Err(oneshot::error::TryRecvError::Closed) => None,
-    };
-    *receiver = None;
-    Some(result)
-}
-
-fn table<'a>(ui: &'a mut Ui, id: Id, headings: &[&str]) -> egui_extras::Table<'a> {
+pub(crate) fn table<'a>(ui: &'a mut Ui, id: Id, headings: &[&str]) -> egui_extras::Table<'a> {
     let height = (ui.available_height() / 2.0).clamp(72.0, 220.0);
     TableBuilder::new(ui)
         .id_salt(id)
@@ -937,7 +889,7 @@ fn table<'a>(ui: &'a mut Ui, id: Id, headings: &[&str]) -> egui_extras::Table<'a
         })
 }
 
-fn editor_field(
+pub(crate) fn editor_field(
     ui: &mut Ui,
     id: Id,
     label: &str,
@@ -969,7 +921,7 @@ fn request_status(error: ClientError) -> &'static str {
     }
 }
 
-fn active_label(active: bool) -> &'static str {
+pub(crate) fn active_label(active: bool) -> &'static str {
     if active {
         "Đang hoạt động"
     } else {

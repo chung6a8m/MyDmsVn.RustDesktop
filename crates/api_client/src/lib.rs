@@ -1,4 +1,5 @@
 pub mod auth;
+pub mod catalog;
 pub mod dto;
 pub mod fingerprint;
 pub mod products;

@@ -6,8 +6,7 @@ use egui::{Event, Key, Modifiers, Ui};
 
 use crate::{
     dock::{Dock, Feature, WorkspaceTab},
-    network_admission::NetworkAdmission,
-    products_ui::ProductExecutor,
+    network_admission::{FeatureNetwork, NetworkAdmission},
     recovery::WriteGate,
     recovery_ui::RecoveryUi,
     session_ui::SessionUi,
@@ -29,6 +28,15 @@ pub struct Shell {
     defaulted_layout: bool,
     delete_confirmation: Option<DraftId>,
     close_delayed: bool,
+    catalog_exit: CatalogExit,
+}
+
+#[derive(Clone, Copy, Default, Eq, PartialEq)]
+enum CatalogExit {
+    #[default]
+    Idle,
+    Confirming,
+    Discarded,
 }
 
 pub enum SessionConnection {
@@ -128,16 +136,16 @@ impl Shell {
         }
     }
 
-    fn product_executor(&self, context: &egui::Context) -> Option<ProductExecutor> {
+    fn feature_network(&self, context: &egui::Context) -> Option<FeatureNetwork> {
         if !self.workspace.online() {
             return None;
         }
         let workspace = self.workspace.context()?;
         let api = self.session.as_ref()?.authorized_for(workspace.scope())?;
-        Some(ProductExecutor {
+        Some(FeatureNetwork {
             workspace,
             api,
-            writes: self.recovery.as_ref().map(RecoveryUi::product_write_access),
+            writes: self.recovery.as_ref().map(RecoveryUi::catalog_write_access),
             runtime: self.runtime_handle()?,
             context: context.clone(),
             admission: self.network.clone(),
@@ -145,7 +153,7 @@ impl Shell {
     }
 
     fn has_unsaved_drafts(&self) -> bool {
-        self.dock.has_unsaved_products()
+        self.dock.has_unsaved_catalogs()
             || self
                 .workspace
                 .drafts()
@@ -250,8 +258,15 @@ impl Shell {
         }
     }
 
-    fn finish_native_close(&mut self, context: &egui::Context) {
+    fn finish_native_close(&mut self, context: &egui::Context, dirty_catalog: bool) {
         let requested = context.input(|input| input.viewport().close_requested());
+        if requested && dirty_catalog && self.catalog_exit != CatalogExit::Discarded {
+            context.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.close_delayed = false;
+            self.catalog_exit = CatalogExit::Confirming;
+            context.request_repaint();
+            return;
+        }
         let writing = self.saving_layout.is_some() || self.workspace.has_pending_draft_write();
         if requested && writing {
             context.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -260,7 +275,31 @@ impl Shell {
             self.close_delayed = false;
             if self.layout_failure.is_none() && !self.workspace.has_failed_draft_write() {
                 context.send_viewport_cmd(egui::ViewportCommand::Close);
+            } else {
+                self.catalog_exit = CatalogExit::Idle;
             }
+        }
+    }
+
+    fn show_catalog_exit(&mut self, context: &egui::Context) {
+        if self.catalog_exit != CatalogExit::Confirming {
+            return;
+        }
+        let dialog = egui::Modal::new(egui::Id::unique("catalog-exit")).show(context, |ui| {
+            ui.label("Còn thay đổi danh mục chưa lưu.");
+            ui.horizontal(|ui| {
+                if ui.button("Ở lại để tiếp tục sửa").clicked() {
+                    ui.close();
+                }
+                ui.button("Thoát và bỏ thay đổi chưa lưu").clicked()
+            })
+            .inner
+        });
+        if dialog.inner {
+            self.catalog_exit = CatalogExit::Discarded;
+            self.close_delayed = true;
+        } else if dialog.should_close() {
+            self.catalog_exit = CatalogExit::Idle;
         }
     }
 
@@ -421,7 +460,7 @@ fn failure_label<'a>(failure: &Failure, storage: &'a str) -> &'a str {
 impl eframe::App for Shell {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         render(ui, self);
-        self.finish_native_close(ui.ctx());
+        self.finish_native_close(ui.ctx(), self.dock.has_unsaved_catalogs());
     }
 }
 
@@ -515,8 +554,8 @@ pub fn render(ui: &mut Ui, shell: &mut Shell) {
         if shell.dock.tabs().next().is_none() {
             ui.label("Mở tài liệu từ menu Tính năng.");
         } else {
-            let products = shell.product_executor(ui.ctx());
-            shell.dock.show(ui, &mut shell.workspace, products.as_ref());
+            let network = shell.feature_network(ui.ctx());
+            shell.dock.show(ui, &mut shell.workspace, network.as_ref());
         }
     });
     shell.confirm_delete(ui.ctx());
@@ -524,6 +563,7 @@ pub fn render(ui: &mut Ui, shell: &mut Shell) {
     if let Some(recovery) = shell.recovery.as_mut() {
         recovery.show(ui.ctx());
     }
+    shell.show_catalog_exit(ui.ctx());
 }
 
 fn workspace_menu(ui: &mut Ui, shell: &mut Shell) {
@@ -588,7 +628,7 @@ mod tests {
             ..Shell::default()
         };
 
-        let mut output = context.run_ui(close, |ui| shell.finish_native_close(ui.ctx()));
+        let mut output = context.run_ui(close, |ui| shell.finish_native_close(ui.ctx(), false));
         output.textures_delta.clear();
         assert!(
             output.viewport_output[&ViewportId::ROOT]
@@ -599,7 +639,7 @@ mod tests {
 
         // When a newer layout is submitted after the previous ack, native close keeps waiting.
         let mut output = context.run_ui(RawInput::default(), |ui| {
-            shell.finish_native_close(ui.ctx())
+            shell.finish_native_close(ui.ctx(), false)
         });
         output.textures_delta.clear();
         assert!(
@@ -611,7 +651,60 @@ mod tests {
 
         shell.saving_layout = None;
         let mut output = context.run_ui(RawInput::default(), |ui| {
-            shell.finish_native_close(ui.ctx())
+            shell.finish_native_close(ui.ctx(), false)
+        });
+        output.textures_delta.clear();
+        assert!(
+            output.viewport_output[&ViewportId::ROOT]
+                .commands
+                .iter()
+                .any(|command| matches!(command, ViewportCommand::Close))
+        );
+    }
+
+    #[test]
+    fn a_native_close_request_cannot_discard_dirty_catalog_forms_without_confirmation() {
+        let context = egui::Context::default();
+        let mut close = RawInput::default();
+        close
+            .viewports
+            .get_mut(&ViewportId::ROOT)
+            .unwrap()
+            .events
+            .push(ViewportEvent::Close);
+        let mut shell = Shell::default();
+        let mut output = context.run_ui(close, |ui| shell.finish_native_close(ui.ctx(), true));
+        output.textures_delta.clear();
+        assert!(matches!(shell.catalog_exit, CatalogExit::Confirming));
+        assert!(
+            output.viewport_output[&ViewportId::ROOT]
+                .commands
+                .iter()
+                .any(|command| matches!(command, ViewportCommand::CancelClose))
+        );
+
+        let mut harness = egui_kittest::Harness::builder()
+            .with_context_setup(crate::app::configure_fonts)
+            .build_ui_state(|ui, shell| shell.show_catalog_exit(ui.ctx()), shell);
+        use egui_kittest::kittest::Queryable;
+        harness.get_by_label("Ở lại để tiếp tục sửa").click();
+        harness.run();
+        assert!(matches!(harness.state().catalog_exit, CatalogExit::Idle));
+        assert!(!harness.state().close_delayed);
+
+        harness.state_mut().catalog_exit = CatalogExit::Confirming;
+        harness.run();
+        harness
+            .get_by_label("Thoát và bỏ thay đổi chưa lưu")
+            .click();
+        harness.run();
+        assert!(matches!(
+            harness.state().catalog_exit,
+            CatalogExit::Discarded
+        ));
+        assert!(harness.state().close_delayed);
+        let mut output = context.run_ui(RawInput::default(), |ui| {
+            harness.state_mut().finish_native_close(ui.ctx(), true);
         });
         output.textures_delta.clear();
         assert!(

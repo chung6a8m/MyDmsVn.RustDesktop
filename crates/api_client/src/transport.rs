@@ -62,13 +62,15 @@ pub enum Delivery {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ProductFieldError {
+pub enum CatalogFieldError {
     Required,
     MaximumLength,
     InvalidCharacter,
     InvalidValue,
     Duplicate,
 }
+
+pub type ProductFieldError = CatalogFieldError;
 
 /// Product forms retain bounded names and reasons from the pinned envelope.
 /// Host message text and arbitrary field paths never reach the UI.
@@ -84,9 +86,26 @@ impl ProductFieldErrors {
     pub fn is_empty(self) -> bool {
         self == Self::default()
     }
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct CatalogFieldErrors {
+    pub code: Option<CatalogFieldError>,
+    pub name: Option<CatalogFieldError>,
+    pub unit: Option<CatalogFieldError>,
+    pub address: Option<CatalogFieldError>,
+    pub phone: Option<CatalogFieldError>,
+    pub tax_code: Option<CatalogFieldError>,
+    pub is_active: Option<CatalogFieldError>,
+}
+
+impl CatalogFieldErrors {
+    pub fn is_empty(self) -> bool {
+        self == Self::default()
+    }
 
     fn from_host(status: u16, error: &ApiError) -> Self {
-        use ProductFieldError::{
+        use CatalogFieldError::{
             Duplicate, InvalidCharacter, InvalidValue, MaximumLength, Required,
         };
 
@@ -96,6 +115,9 @@ impl ProductFieldErrors {
                 Some("code") => &mut fields.code,
                 Some("name") => &mut fields.name,
                 Some("unit") => &mut fields.unit,
+                Some("address") => &mut fields.address,
+                Some("phone") => &mut fields.phone,
+                Some("taxCode") => &mut fields.tax_code,
                 Some("isActive") => &mut fields.is_active,
                 _ => continue,
             };
@@ -105,6 +127,8 @@ impl ProductFieldErrors {
                 (400, "ValidationError", "Validation.InvalidCharacter") => InvalidCharacter,
                 (400, "ValidationError", "Validation.InvalidValue") => InvalidValue,
                 (409, "Product.DuplicateCode", "Product.DuplicateCode")
+                | (409, "Warehouse.DuplicateCode", "Warehouse.DuplicateCode")
+                | (409, "Customer.DuplicateCode", "Customer.DuplicateCode")
                     if detail.field.as_deref() == Some("code") =>
                 {
                     Duplicate
@@ -122,7 +146,7 @@ pub struct RequestFailure {
     pub error: ClientError,
     pub delivery: Delivery,
     host_code: Option<&'static str>,
-    product_fields: ProductFieldErrors,
+    catalog_fields: CatalogFieldErrors,
 }
 
 impl RequestFailure {
@@ -131,7 +155,7 @@ impl RequestFailure {
             error,
             delivery,
             host_code: None,
-            product_fields: ProductFieldErrors::default(),
+            catalog_fields: CatalogFieldErrors::default(),
         }
     }
 
@@ -142,7 +166,16 @@ impl RequestFailure {
     }
 
     pub fn product_fields(self) -> ProductFieldErrors {
-        self.product_fields
+        ProductFieldErrors {
+            code: self.catalog_fields.code,
+            name: self.catalog_fields.name,
+            unit: self.catalog_fields.unit,
+            is_active: self.catalog_fields.is_active,
+        }
+    }
+
+    pub fn catalog_fields(self) -> CatalogFieldErrors {
+        self.catalog_fields
     }
 
     fn with_host_code(mut self, code: &str) -> Self {
@@ -164,6 +197,10 @@ impl RequestFailure {
             "SalesReceipt.ConcurrencyConflict",
             "Product.DuplicateCode",
             "Product.NotFound",
+            "Warehouse.DuplicateCode",
+            "Warehouse.NotFound",
+            "Customer.DuplicateCode",
+            "Customer.NotFound",
         ]
         .into_iter()
         .find(|known| *known == code);
@@ -373,7 +410,7 @@ impl Reply {
             (status, _) => ClientError::Http(status),
         };
         let mut classified = received(error).with_host_code(&failure.error.code);
-        classified.product_fields = ProductFieldErrors::from_host(self.status, &failure.error);
+        classified.catalog_fields = CatalogFieldErrors::from_host(self.status, &failure.error);
         Err(classified)
     }
 }

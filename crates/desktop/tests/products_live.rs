@@ -5,7 +5,7 @@ use std::{
 };
 
 use api_client::{
-    auth::{Action, OperationProfile, SessionClient},
+    auth::SessionClient,
     dto::ProductSaveRequest,
     products::{self, FrozenProductMutation, ProductMutation, ProductMutationAck},
     transport::{ClientError, Delivery},
@@ -16,25 +16,8 @@ use client_core::{
 };
 use mydmsvn_desktop::recovery::{Attempt, DispatchResult, WriteGate};
 
-async fn login(denied: bool) -> (SessionClient, Scope, u64) {
-    let origin = std::env::var("RD_LIVE_ORIGIN").expect("use the isolated fixture launcher");
-    assert_eq!(
-        url::Url::parse(&origin).unwrap().host_str(),
-        Some("localhost")
-    );
-    let client = SessionClient::new(&origin, OperationProfile::Web5).unwrap();
-    let prefix = if denied { "RD_LIVE_DENIED" } else { "RD_LIVE" };
-    let view = client
-        .start(Action::Login {
-            username: std::env::var(format!("{prefix}_USERNAME")).unwrap(),
-            password: std::env::var(format!("{prefix}_PASSWORD")).unwrap(),
-        })
-        .unwrap()
-        .run()
-        .await
-        .unwrap();
-    (client, view.scope.unwrap(), view.generation)
-}
+#[path = "support/live.rs"]
+mod live;
 
 fn gate(directory: &Path) -> WriteGate {
     WriteGate::new(directory.join("pending.sqlite3"))
@@ -57,14 +40,11 @@ async fn dispatch(
 #[test]
 #[ignore = "requires the isolated loopback RD live Host/SQL fixture"]
 fn live_products_use_catalog_wire_and_keep_lost_write_fenced_after_readback() {
-    assert_eq!(
-        std::env::var("RD_LIVE_ALLOW_MUTATION").as_deref(),
-        Ok("isolated-rust-desktop-only"),
-    );
+    live::require_isolated_mutations();
 
     tokio::runtime::Runtime::new().unwrap().block_on(async {
         let directory = tempfile::tempdir().unwrap();
-        let (client, scope, generation) = login(false).await;
+        let (client, scope, generation) = live::login(false).await;
         let allowed = products::permissions(&client, generation, &scope).await.unwrap();
         assert!(allowed.read && allowed.write);
         let first_page = products::list(&client, generation, &scope, None, 1, 1, true)
@@ -135,7 +115,7 @@ fn live_products_use_catalog_wire_and_keep_lost_write_fenced_after_readback() {
         assert!(matches!(dropped, DispatchResult::Uncertain { .. }));
 
         let reopened = gate(directory.path());
-        let (fresh, current_scope, current) = login(false).await;
+        let (fresh, current_scope, current) = live::login(false).await;
         assert_eq!(scope, current_scope);
         let Fence::Owned(pending) = reopened.inspect(Some(current_scope.clone())).await.unwrap() else {
             panic!("client must retain an UNKNOWN record across reopening");
@@ -165,7 +145,7 @@ fn live_products_use_catalog_wire_and_keep_lost_write_fenced_after_readback() {
         ));
         assert_eq!(calls.get(), 1);
 
-        let (denied, denied_scope, denied_generation) = login(true).await;
+        let (denied, denied_scope, denied_generation) = live::login(true).await;
         let denied_permissions = products::permissions(&denied, denied_generation, &denied_scope).await.unwrap();
         assert!(!denied_permissions.read);
         assert!(!denied_permissions.write);

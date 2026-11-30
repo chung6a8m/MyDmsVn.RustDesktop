@@ -57,25 +57,29 @@ impl ProductForm {
             (ProductField::Unit, self.unit.as_str(), 32),
         ]
         .into_iter()
-        .flat_map(|(field, text, limit)| {
-            [
-                (
-                    text.chars().all(|ch| {
-                        matches!(ch, ' ' | '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | '\u{a0}')
-                    }),
-                    ProductInputError::Required,
-                ),
-                (
-                    text.encode_utf16().count() > limit,
-                    ProductInputError::MaximumLength,
-                ),
-                (text.contains('\0'), ProductInputError::InvalidCharacter),
-            ]
-            .into_iter()
-            .filter_map(move |(invalid, error)| invalid.then_some((field, error)))
-        })
+        .flat_map(|(field, text, limit)| label_errors(text, limit).map(move |error| (field, error)))
         .collect()
     }
+}
+
+pub(crate) fn label_errors(
+    text: &str,
+    limit: usize,
+) -> impl Iterator<Item = ProductInputError> + use<> {
+    [
+        (
+            text.chars()
+                .all(|ch| matches!(ch, ' ' | '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | '\u{a0}')),
+            ProductInputError::Required,
+        ),
+        (
+            text.encode_utf16().count() > limit,
+            ProductInputError::MaximumLength,
+        ),
+        (text.contains('\0'), ProductInputError::InvalidCharacter),
+    ]
+    .into_iter()
+    .filter_map(|(invalid, error)| invalid.then_some(error))
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

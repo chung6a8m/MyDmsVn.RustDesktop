@@ -1018,6 +1018,299 @@ async fn product_field_failures_retain_only_bounded_host_codes_and_names() {
 }
 
 #[tokio::test]
+async fn warehouse_and_customer_reads_use_distinct_exact_resources_and_permissions() {
+    use crate::catalog::{customers, warehouses};
+
+    let (mut server, client) = Mock::start().await;
+    let session = sign_in(&client, &mut server, 300).await;
+    let generation = session.generation;
+    let scope = session.scope.unwrap();
+    let one = client.clone();
+    let warehouse_scope = scope.clone();
+    let warehouse =
+        spawn(async move { warehouses::get(&one, generation, &warehouse_scope, 7).await });
+    let delayed = server.next("GET /api/v1/catalog/warehouses/7").await;
+    delayed.bearer("mockBearerOne");
+    let two = client.clone();
+    let customer_scope = scope.clone();
+    let customer = spawn(async move { customers::get(&two, generation, &customer_scope, 7).await });
+    let request = server.next("GET /api/v1/catalog/customers/7").await;
+    request.bearer("mockBearerOne");
+    request.respond("200 OK", "", &json!({"data":{
+        "id":7,"code":"C7","name":"Khách","address":null,"phone":"123","taxCode":"TX","isActive":true
+    }}));
+    delayed.respond(
+        "200 OK",
+        "",
+        &json!({"data":{
+            "id":7,"code":"W7","name":"Kho","address":"Phố 1","isActive":true
+        }}),
+    );
+    assert_eq!(
+        customer.await.unwrap().unwrap().tax_code.as_deref(),
+        Some("TX")
+    );
+    assert_eq!(
+        warehouse.await.unwrap().unwrap().address.as_deref(),
+        Some("Phố 1")
+    );
+
+    let reader = client.clone();
+    let current_scope = scope.clone();
+    let list = spawn(async move {
+        warehouses::list(
+            &reader,
+            generation,
+            &current_scope,
+            Some("Kho +"),
+            2,
+            3,
+            false,
+        )
+        .await
+    });
+    let request = server.next("GET /api/v1/catalog/warehouses?search=Kho+%2B&pageNumber=2&pageSize=3&includeInactive=false").await;
+    request.respond(
+        "200 OK",
+        "",
+        &json!({"data":{"items":[],"pageNumber":2,"pageSize":3,"totalCount":4}}),
+    );
+    assert_eq!(list.await.unwrap().unwrap().total_count, 4);
+
+    let reader = client.clone();
+    let current_scope = scope.clone();
+    let lookup =
+        spawn(
+            async move { customers::lookup(&reader, generation, &current_scope, None, 25).await },
+        );
+    let request = server
+        .next("GET /api/v1/catalog/customers/lookup?limit=25")
+        .await;
+    request.respond(
+        "200 OK",
+        "",
+        &json!({"data":[{"id":7,"code":"C7","name":"Khách","isActive":true}]}),
+    );
+    assert_eq!(lookup.await.unwrap().unwrap()[0].id.get(), 7);
+
+    let reader = client.clone();
+    let current_scope = scope.clone();
+    let warehouse =
+        spawn(async move { warehouses::permissions(&reader, generation, &current_scope).await });
+    for key in ["Catalog.Warehouses.Read", "Catalog.Warehouses.Write"] {
+        let request = server
+            .next(&format!("GET /api/v1/security/permissions/check?key={key}"))
+            .await;
+        request.respond(
+            "200 OK",
+            "",
+            &json!({"data":{"permissionKey":key,"isAllowed":true}}),
+        );
+    }
+    assert!(warehouse.await.unwrap().unwrap().write);
+
+    let customer = spawn(async move { customers::permissions(&client, generation, &scope).await });
+    let request = server
+        .next("GET /api/v1/security/permissions/check?key=Catalog.Customers.Read")
+        .await;
+    request.respond(
+        "200 OK",
+        "",
+        &json!({"data":{"permissionKey":"Catalog.Customers.Read","isAllowed":true}}),
+    );
+    let request = server
+        .next("GET /api/v1/security/permissions/check?key=Catalog.Customers.Write")
+        .await;
+    request.respond(
+        "200 OK",
+        "",
+        &json!({"data":{"permissionKey":"Catalog.Warehouses.Write","isAllowed":true}}),
+    );
+    assert_eq!(
+        customer.await.unwrap().unwrap_err().error,
+        ClientError::Protocol
+    );
+    server.no_requests().await;
+}
+
+#[tokio::test]
+async fn warehouse_and_customer_writes_are_fenced_and_keep_distinct_allowlists() {
+    use crate::catalog::{
+        CatalogMutationAck, CustomerMutation, CustomerSaveRequest, FrozenCustomerMutation,
+        FrozenWarehouseMutation, WarehouseMutation, WarehouseSaveRequest,
+    };
+
+    let (mut server, client) = Mock::start().await;
+    let session = sign_in(&client, &mut server, 300).await;
+    let generation = session.generation;
+    let scope = session.scope.unwrap();
+    let warehouse = WarehouseSaveRequest {
+        code: "  W7  ".into(),
+        name: "Kho".into(),
+        address: Some("Đường 1".into()),
+    };
+    let (frozen, prepared) =
+        FrozenWarehouseMutation::new(scope.clone(), WarehouseMutation::Create(warehouse)).unwrap();
+    assert_eq!(prepared.record().readback_code(), Some("  W7  "));
+    let writer = client.clone();
+    let sent = spawn(async move {
+        frozen
+            .dispatch(&prepared.admit(), &writer, generation)
+            .await
+    });
+    let request = server.next("POST /api/v1/catalog/warehouses").await;
+    check_catalog_mutation(
+        &server.origin,
+        &request,
+        json!({"code":"  W7  ","name":"Kho","address":"Đường 1"}),
+    );
+    request.respond(
+        "200 OK",
+        "",
+        &json!({"data":{
+            "id":7,"code":"  W7  ","name":"Kho","address":"Đường 1","isActive":true
+        }}),
+    );
+    assert!(
+        matches!(sent.await.unwrap().unwrap(), CatalogMutationAck::Saved(row) if row.id.get() == 7)
+    );
+
+    let customer = CustomerSaveRequest {
+        code: "C7".into(),
+        name: "Khách".into(),
+        address: None,
+        phone: Some("123".into()),
+        tax_code: Some("TX7".into()),
+    };
+    let (frozen, prepared) = FrozenCustomerMutation::new(
+        scope.clone(),
+        CustomerMutation::Update {
+            id: 7,
+            body: customer,
+        },
+    )
+    .unwrap();
+    let writer = client.clone();
+    let sent = spawn(async move {
+        frozen
+            .dispatch(&prepared.admit(), &writer, generation)
+            .await
+    });
+    let request = server.next("PUT /api/v1/catalog/customers/7").await;
+    check_catalog_mutation(
+        &server.origin,
+        &request,
+        json!({"code":"C7","name":"Khách","phone":"123","taxCode":"TX7"}),
+    );
+    request.respond(
+        "200 OK",
+        "",
+        &json!({"data":{
+            "id":7,"code":"C7","name":"Khách","phone":"123","taxCode":"TX7","isActive":false
+        }}),
+    );
+    assert!(
+        matches!(sent.await.unwrap().unwrap(), CatalogMutationAck::Saved(row) if !row.is_active)
+    );
+
+    let (frozen, prepared) = FrozenWarehouseMutation::new(
+        scope.clone(),
+        WarehouseMutation::SetActive {
+            id: 7,
+            is_active: false,
+        },
+    )
+    .unwrap();
+    let writer = client.clone();
+    let sent = spawn(async move {
+        frozen
+            .dispatch(&prepared.admit(), &writer, generation)
+            .await
+    });
+    let request = server.next("PUT /api/v1/catalog/warehouses/7/active").await;
+    check_catalog_mutation(&server.origin, &request, json!({"isActive":false}));
+    request.respond("200 OK", "", &json!({"data":{}}));
+    assert_eq!(
+        sent.await.unwrap().unwrap(),
+        CatalogMutationAck::ActiveChanged
+    );
+
+    let (frozen, prepared) = FrozenCustomerMutation::new(
+        scope,
+        CustomerMutation::SetActive {
+            id: 7,
+            is_active: true,
+        },
+    )
+    .unwrap();
+    let sent = spawn(async move {
+        frozen
+            .dispatch(&prepared.admit(), &client, generation)
+            .await
+    });
+    let request = server.next("PUT /api/v1/catalog/customers/7/active").await;
+    check_catalog_mutation(&server.origin, &request, json!({"isActive":true}));
+    request.respond("200 OK", "", &json!({"data":{"isActive":true}}));
+    assert_eq!(
+        sent.await.unwrap().unwrap_err().delivery,
+        Delivery::Response(200)
+    );
+    server.no_requests().await;
+}
+
+fn check_catalog_mutation(origin: &str, request: &Exchange, body: Value) {
+    request.bearer("mockBearerOne");
+    assert!(request.headers["origin"] == origin);
+    assert!(!request.headers.contains_key("idempotency-key"));
+    assert!(!request.headers.contains_key("x-mydmsvn-deployment-epoch"));
+    assert_eq!(
+        serde_json::from_slice::<Value>(&request.body).unwrap(),
+        body
+    );
+}
+
+#[tokio::test]
+async fn customer_field_errors_expose_only_recognized_catalog_metadata() {
+    use crate::catalog::{CatalogFieldError, CustomerMutation, FrozenCustomerMutation};
+
+    let (mut server, client) = Mock::start().await;
+    let session = sign_in(&client, &mut server, 300).await;
+    let (frozen, prepared) = FrozenCustomerMutation::new(
+        session.scope.unwrap(),
+        CustomerMutation::SetActive {
+            id: 7,
+            is_active: false,
+        },
+    )
+    .unwrap();
+    let sent = spawn(async move {
+        frozen
+            .dispatch(&prepared.admit(), &client, session.generation)
+            .await
+    });
+    let request = server.next("PUT /api/v1/catalog/customers/7/active").await;
+    request.respond(
+        "400 Bad Request",
+        "",
+        &json!({"error":{
+            "code":"ValidationError","message":PASSWORD,"details":[
+                {"code":"Validation.MaximumLength","message":PASSWORD,"field":"address"},
+                {"code":"Validation.InvalidValue","message":PASSWORD,"field":"phone"},
+                {"code":"Validation.MaximumLength","message":PASSWORD,"field":"taxCode"},
+                {"code":"Validation.InvalidValue","message":PASSWORD,"field":"secret"}
+            ]
+        }}),
+    );
+    let failure = sent.await.unwrap().unwrap_err();
+    let fields = failure.catalog_fields();
+    assert_eq!(fields.address, Some(CatalogFieldError::MaximumLength));
+    assert_eq!(fields.phone, Some(CatalogFieldError::InvalidValue));
+    assert_eq!(fields.tax_code, Some(CatalogFieldError::MaximumLength));
+    assert!(!format!("{failure:?} {failure}").contains(PASSWORD));
+    server.no_requests().await;
+}
+
+#[tokio::test]
 async fn failed_web5_context_never_falls_back_and_unscoped_test_probes_are_rejected() {
     let (mut server, client) = Mock::start().await;
     let action = spawn(client.start(auth_action()).unwrap().run());

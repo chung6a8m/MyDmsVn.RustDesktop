@@ -8,6 +8,7 @@ use std::{
 
 use api_client::{
     auth::{Phase, ProtectedRequest, SessionClient},
+    catalog::{Customer, Warehouse, customers, warehouses},
     dto::Product,
     products,
     web4::{self, OriginalOutcome, RecoveryResult},
@@ -22,7 +23,7 @@ use serde_json::Value;
 use tokio::{runtime::Handle, sync::oneshot};
 
 use crate::{
-    products_ui::ProductWriteAccess, recovery::WriteGate, storage::pending::ReleaseResult,
+    network_admission::CatalogWriteAccess, recovery::WriteGate, storage::pending::ReleaseResult,
 };
 
 #[derive(Clone)]
@@ -136,8 +137,8 @@ impl RecoveryUi {
         }
     }
 
-    pub(crate) fn product_write_access(&self) -> ProductWriteAccess {
-        ProductWriteAccess {
+    pub(crate) fn catalog_write_access(&self) -> CatalogWriteAccess {
+        CatalogWriteAccess {
             gate: self.gate.clone(),
             revision: Arc::clone(&self.write_revision),
             open: self.pending.is_none()
@@ -426,19 +427,72 @@ async fn readback(api: &CurrentApi, record: &PendingWrite) -> Option<String> {
             roles.len(),
         ));
     };
-    if resource == "/api/v1/catalog/products" {
-        let item = readback_product(api, record).await?;
-        let active = if item.is_active {
-            "Đang dùng"
-        } else {
-            "Đã ngừng"
-        };
-        return Some(format!(
-            "{} · {} · {active} · ID {}.",
-            item.code,
-            item.name,
-            item.id.get()
-        ));
+    let (client, generation, scope) = (&api.client, api.generation, &api.scope);
+    match resource {
+        "/api/v1/catalog/products" => {
+            return find_catalog_item(
+                record,
+                move |id| async move { products::get(client, generation, scope, id).await.ok() },
+                move |search: String, page| async move {
+                    let response = products::list(
+                        client,
+                        generation,
+                        scope,
+                        Some(&search),
+                        page,
+                        READBACK_PAGE_SIZE,
+                        true,
+                    )
+                    .await
+                    .ok()?;
+                    Some((response.items, response.total_count))
+                },
+            )
+            .await;
+        }
+        "/api/v1/catalog/warehouses" => {
+            return find_catalog_item(
+                record,
+                move |id| async move { warehouses::get(client, generation, scope, id).await.ok() },
+                move |search: String, page| async move {
+                    let response = warehouses::list(
+                        client,
+                        generation,
+                        scope,
+                        Some(&search),
+                        page,
+                        READBACK_PAGE_SIZE,
+                        true,
+                    )
+                    .await
+                    .ok()?;
+                    Some((response.items, response.total_count))
+                },
+            )
+            .await;
+        }
+        "/api/v1/catalog/customers" => {
+            return find_catalog_item(
+                record,
+                move |id| async move { customers::get(client, generation, scope, id).await.ok() },
+                move |search: String, page| async move {
+                    let response = customers::list(
+                        client,
+                        generation,
+                        scope,
+                        Some(&search),
+                        page,
+                        READBACK_PAGE_SIZE,
+                        true,
+                    )
+                    .await
+                    .ok()?;
+                    Some((response.items, response.total_count))
+                },
+            )
+            .await;
+        }
+        _ => {}
     }
     let item = if let Some(target) = record.target_id() {
         let item = api.object(&format!("{resource}/{target}")).await?;
@@ -470,36 +524,81 @@ async fn readback(api: &CurrentApi, record: &PendingWrite) -> Option<String> {
     Some(format!("{code} · {name} · {active} · ID {id}."))
 }
 
-async fn readback_product(api: &CurrentApi, record: &PendingWrite) -> Option<Product> {
-    if let Some(id) = record.target_id() {
-        return products::get(
-            &api.client,
-            api.generation,
-            &api.scope,
-            i32::try_from(id).ok()?,
+const READBACK_PAGE_SIZE: i32 = 200;
+
+trait ObservedCatalogItem {
+    fn summary(&self) -> (&str, &str, i32, bool);
+
+    fn details(&self) -> String {
+        String::new()
+    }
+}
+
+impl ObservedCatalogItem for Product {
+    fn summary(&self) -> (&str, &str, i32, bool) {
+        (&self.code, &self.name, self.id.get(), self.is_active)
+    }
+}
+
+impl ObservedCatalogItem for Warehouse {
+    fn summary(&self) -> (&str, &str, i32, bool) {
+        (&self.code, &self.name, self.id.get(), self.is_active)
+    }
+
+    fn details(&self) -> String {
+        format!("\nĐịa chỉ · {}", self.address.as_deref().unwrap_or("—"))
+    }
+}
+
+impl ObservedCatalogItem for Customer {
+    fn summary(&self) -> (&str, &str, i32, bool) {
+        (&self.code, &self.name, self.id.get(), self.is_active)
+    }
+
+    fn details(&self) -> String {
+        format!(
+            "\nĐịa chỉ · {}\nĐiện thoại · {}\nMã số thuế · {}",
+            self.address.as_deref().unwrap_or("—"),
+            self.phone.as_deref().unwrap_or("—"),
+            self.tax_code.as_deref().unwrap_or("—")
         )
-        .await
-        .ok();
+    }
+}
+
+fn describe_item(item: &impl ObservedCatalogItem) -> String {
+    let (code, name, id, active) = item.summary();
+    let active = if active {
+        "Đang dùng"
+    } else {
+        "Đã ngừng"
+    };
+    format!("{code} · {name} · {active} · ID {id}.{}", item.details())
+}
+
+async fn find_catalog_item<T, Get, Page>(
+    record: &PendingWrite,
+    get: impl FnOnce(i32) -> Get,
+    list: impl Fn(String, i32) -> Page,
+) -> Option<String>
+where
+    T: ObservedCatalogItem,
+    Get: Future<Output = Option<T>> + Send,
+    Page: Future<Output = Option<(Vec<T>, i64)>> + Send,
+{
+    if let Some(id) = record.target_id() {
+        return get(i32::try_from(id).ok()?)
+            .await
+            .as_ref()
+            .map(describe_item);
     }
     let code = record.readback_code()?;
-    const PAGE_SIZE: i32 = 200;
     const MAX_PAGES: i32 = 5;
     for page in 1..=MAX_PAGES {
-        let observed = products::list(
-            &api.client,
-            api.generation,
-            &api.scope,
-            Some(code.trim()),
-            page,
-            PAGE_SIZE,
-            true,
-        )
-        .await
-        .ok()?;
-        if let Some(item) = observed.items.into_iter().find(|item| item.code == code) {
-            return Some(item);
+        let (items, total_count) = list(code.trim().to_owned(), page).await?;
+        if let Some(item) = items.iter().find(|item| item.summary().0 == code) {
+            return Some(describe_item(item));
         }
-        if i64::from(page) * i64::from(PAGE_SIZE) >= observed.total_count {
+        if i64::from(page) * i64::from(READBACK_PAGE_SIZE) >= total_count {
             break;
         }
     }

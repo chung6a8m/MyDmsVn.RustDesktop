@@ -1,6 +1,25 @@
-use std::sync::Arc;
+use std::{
+    future::Future,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+};
 
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use client_core::{
+    recovery::{DispatchPermit, PreparedWrite},
+    workspace::Context as WorkspaceContext,
+};
+
+use tokio::{
+    runtime::Handle,
+    sync::{OwnedSemaphorePermit, Semaphore, oneshot},
+};
+
+use crate::{
+    recovery::{Attempt, DispatchResult, WriteGate},
+    recovery_ui::CurrentApi,
+};
 
 const CAPACITY: usize = 8;
 
@@ -18,6 +37,76 @@ impl NetworkAdmission {
     pub(crate) fn try_admit(&self) -> Option<OwnedSemaphorePermit> {
         Arc::clone(&self.0).try_acquire_owned().ok()
     }
+}
+
+pub(crate) const MAX_TAB_READS: usize = 2;
+
+pub(crate) struct FeatureNetwork {
+    pub(crate) workspace: WorkspaceContext,
+    pub(crate) api: CurrentApi,
+    pub(crate) writes: Option<CatalogWriteAccess>,
+    pub(crate) runtime: Handle,
+    pub(crate) context: egui::Context,
+    pub(crate) admission: NetworkAdmission,
+}
+
+impl FeatureNetwork {
+    pub(crate) fn spawn(&self, action: impl Future<Output = ()> + Send + 'static) -> bool {
+        let Some(slot) = self.admission.try_admit() else {
+            return false;
+        };
+        let context = self.context.clone();
+        self.runtime.spawn(async move {
+            action.await;
+            drop(slot);
+            context.request_repaint();
+        });
+        true
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct CatalogWriteAccess {
+    pub(crate) gate: WriteGate,
+    pub(crate) revision: Arc<AtomicU64>,
+    pub(crate) open: bool,
+}
+
+impl CatalogWriteAccess {
+    fn changed(&self, context: &egui::Context) {
+        self.revision.fetch_add(1, Ordering::AcqRel);
+        context.request_repaint();
+    }
+
+    pub(crate) async fn execute<T>(
+        &self,
+        context: &egui::Context,
+        prepared: PreparedWrite,
+        send: impl AsyncFnOnce(&DispatchPermit) -> Attempt<T>,
+    ) -> DispatchResult<T> {
+        if !self.open {
+            return DispatchResult::Fenced;
+        }
+        let result = self
+            .gate
+            .execute(prepared, async |permit| {
+                self.changed(context);
+                send(permit).await
+            })
+            .await;
+        self.changed(context);
+        result
+    }
+}
+
+pub(crate) fn poll_reply<T>(receiver: &mut Option<oneshot::Receiver<T>>) -> Option<Option<T>> {
+    let result = match receiver.as_mut()?.try_recv() {
+        Ok(result) => Some(result),
+        Err(oneshot::error::TryRecvError::Empty) => return None,
+        Err(oneshot::error::TryRecvError::Closed) => None,
+    };
+    *receiver = None;
+    Some(result)
 }
 
 #[cfg(test)]

@@ -1,5 +1,6 @@
 pub mod app;
 mod business_grid;
+mod catalog_ui;
 pub mod dock;
 mod network_admission;
 mod products_ui;
