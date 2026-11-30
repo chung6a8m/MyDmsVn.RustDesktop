@@ -83,6 +83,15 @@ pub(crate) fn valid_quantity(quantity: &str) -> bool {
     }
 }
 
+pub fn record_native_startup(renderer_ready: bool) {
+    use crate::diagnostics::{self, Event};
+
+    diagnostics::record(Event::Started);
+    if renderer_ready {
+        diagnostics::record(Event::RendererReady);
+    }
+}
+
 pub fn configure_fonts(context: &Context) {
     let mut fonts = FontDefinitions::default();
     let name = "Noto Sans".to_owned();

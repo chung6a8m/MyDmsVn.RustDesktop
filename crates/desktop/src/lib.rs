@@ -1,12 +1,16 @@
 pub mod app;
 mod business_grid;
 mod catalog_ui;
+mod diagnostics;
 pub mod dock;
 mod document_grid;
 mod document_picker;
 mod document_ui;
 mod document_workflow;
 mod network_admission;
+mod print_ui;
+pub mod printing;
+mod printing_runtime;
 mod products_ui;
 mod receipt_ui;
 pub mod receipt_workflow;

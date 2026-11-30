@@ -13,6 +13,8 @@ use crate::{
     catalog_ui::CatalogServices,
     document_ui::{DocumentUpdate, DocumentWiring, LocalDocumentUpdate},
     network_admission::FeatureNetwork,
+    print_ui::PrintRequest,
+    printing_runtime,
     receipt_workflow::{ReceiptAction, ReceiptResult, ReceiptWorkflow},
 };
 
@@ -39,6 +41,7 @@ pub(super) enum References {
 }
 
 pub(super) enum Request {
+    Print(PrintRequest),
     Permissions(oneshot::Sender<Result<ReceiptCapabilities, RequestFailure>>),
     References(
         References,
@@ -97,6 +100,20 @@ impl Port for ReceiptExecutor<'_> {
         let updates = self.wiring.updates.clone();
         self.network.spawn(async move {
             match request {
+                Request::Print(PrintRequest::Printers(reply)) => {
+                    let _ = reply.send(printing_runtime::printers().await);
+                }
+                Request::Print(PrintRequest::Spool(document, printer, reply)) => {
+                    let result = printing_runtime::print_authorized(
+                        &api.client,
+                        api.generation,
+                        &api.scope,
+                        *document,
+                        printer,
+                    )
+                    .await;
+                    let _ = reply.send(result);
+                }
                 Request::Permissions(reply) => {
                     let _ = reply
                         .send(receipt::capabilities(&api.client, api.generation, &api.scope).await);

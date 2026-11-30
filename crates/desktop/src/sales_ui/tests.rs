@@ -512,3 +512,107 @@ fn external_line_review_requires_matching_read_and_explicit_clean_snapshot_confi
     assert!(harness.state().sale.requires_review());
     assert!(harness.state().port.empty());
 }
+
+#[test]
+fn sales_preview_uses_the_print_model_pages_and_forbidden_spool_requires_a_fresh_read() {
+    use crate::{
+        print_ui::PrintRequest,
+        printing::{PrintDocument, PrintKind},
+        printing_runtime::{PrintFailure, PrinterChoice},
+    };
+
+    let mut harness = harness(SalesDraft::default(), None);
+    harness.state().port.grant(true, false, false);
+    harness.run();
+    click(&mut harness, "Các phiếu bán gần đây");
+    let Request::History(None, list) = harness.state().port.take() else {
+        panic!("expected Sales history");
+    };
+    assert!(
+        list.send(Ok(decode_success(include_str!(
+            "../../../../contracts/fixtures/web2-v1/sales-list-response.json"
+        ))
+        .unwrap()))
+            .is_ok()
+    );
+    harness.run();
+    assert!(harness.query_by_label("Xem trước khi in").is_none());
+    click(&mut harness, "Mở SA0000000042 · 2024-02-29 · Đã ghi sổ");
+    let Request::Detail(id, reply) = harness.state().port.take() else {
+        panic!("expected exact read");
+    };
+    assert_eq!(id, i64::MAX);
+
+    let mut source: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../contracts/fixtures/web2-v1/sales-get-posted-response.json"
+    ))
+    .unwrap();
+    let template = source["data"]["lines"][0].clone();
+    let rows: Vec<_> = (1..=65)
+        .map(|index| {
+            let mut row = template.clone();
+            row["saleLineId"] = serde_json::json!((9_007_199_254_740_992_i64 + index).to_string());
+            row["lineNo"] = serde_json::json!(index);
+            row
+        })
+        .collect();
+    source["data"]["lines"] = serde_json::json!(rows);
+    source["data"]["totalAmount"] = serde_json::json!("162.5000");
+    source["data"]["totalCost"] = serde_json::json!("81.2500");
+    source["data"]["grossProfit"] = serde_json::json!("81.2500");
+    let detail: SalesDetail = decode_success(&source.to_string()).unwrap();
+    let printed = PrintDocument::sales(&detail);
+    assert!(printed.pages.len() >= 2);
+    assert!(reply.send(Ok(detail)).is_ok());
+    harness.run();
+    click(&mut harness, "Xem trước khi in");
+    assert!(
+        harness
+            .query_by_label(&printed.pages[0].page_mark())
+            .is_some()
+    );
+    click(&mut harness, "Trang in sau");
+    assert!(
+        harness
+            .query_by_label(&printed.pages[1].page_mark())
+            .is_some()
+    );
+    click(&mut harness, "Trang in trước");
+    assert!(
+        harness
+            .query_by_label(&printed.pages[0].page_mark())
+            .is_some()
+    );
+
+    let Request::Print(PrintRequest::Printers(reply)) = harness.state().port.take() else {
+        panic!("expected discovery");
+    };
+    assert!(
+        reply
+            .send(Ok(vec![PrinterChoice {
+                name: "Máy in thử nghiệm".into(),
+                available: true
+            }]))
+            .is_ok()
+    );
+    harness.run();
+    click(&mut harness, "Chọn máy in");
+    click(&mut harness, "Máy in thử nghiệm");
+    click(&mut harness, "In chứng từ");
+    click(&mut harness, "Xác nhận gửi đến máy in");
+    let Request::Print(PrintRequest::Spool(document, _, reply)) = harness.state().port.take()
+    else {
+        panic!("expected print job");
+    };
+    assert_eq!(document.identity.kind, PrintKind::Sales);
+    assert_eq!(*document, printed);
+    assert!(reply.send(Err(PrintFailure::Forbidden)).is_ok());
+    harness.run();
+    assert!(
+        harness
+            .query_by_label("Máy chủ từ chối quyền xem chứng từ để in.")
+            .is_some()
+    );
+    assert!(harness.query_by_label("Xem trước khi in").is_none());
+    assert!(harness.state().port.empty());
+}

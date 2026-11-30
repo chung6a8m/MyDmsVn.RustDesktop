@@ -1,6 +1,11 @@
 use mydmsvn_desktop::{
-    app::configure_fonts, receipt_workflow::ReceiptWorkflow, recovery::WriteGate,
-    sales_workflow::SalesWorkflow, session_ui::SessionUi, shell::Shell, storage::Worker,
+    app::{configure_fonts, record_native_startup},
+    receipt_workflow::ReceiptWorkflow,
+    recovery::WriteGate,
+    sales_workflow::SalesWorkflow,
+    session_ui::SessionUi,
+    shell::Shell,
+    storage::Worker,
 };
 
 fn main() -> eframe::Result {
@@ -16,6 +21,7 @@ fn main() -> eframe::Result {
         options,
         Box::new(|context| {
             configure_fonts(&context.egui_ctx);
+            record_native_startup(context.wgpu_render_state.is_some());
             if let Some(render_state) = &context.wgpu_render_state {
                 eprintln!("MyDmsVn renderer: {:?}", render_state.adapter.get_info());
             }

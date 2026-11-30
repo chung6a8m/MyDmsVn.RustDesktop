@@ -5,7 +5,11 @@ use api_client::{
 use egui::{Button, Id, Ui};
 use tokio::sync::oneshot;
 
-use crate::network_admission::poll_reply;
+use crate::{
+    network_admission::poll_reply,
+    print_ui::{PrintRequest, PrintUi},
+    printing::{PrintDocument, PrintIdentity, PrintKind},
+};
 
 use super::{BUSY, Request, SalesServices, read_status};
 
@@ -17,6 +21,7 @@ pub(super) struct History {
     detail: Option<SalesDetail>,
     reading_detail: Option<oneshot::Receiver<Result<SalesDetail, RequestFailure>>>,
     status: Option<&'static str>,
+    print: PrintUi,
 }
 
 impl History {
@@ -52,12 +57,13 @@ impl History {
     }
 
     fn detail(&mut self, services: &SalesServices<'_>, id: i64) {
-        if self.reading_detail.is_some() {
+        if self.reading_detail.is_some() || self.print.busy() {
             return;
         }
         let (request, reply) = oneshot::channel();
         if services.port.submit(Request::Detail(id, request)) {
             self.detail = None;
+            self.print = PrintUi::default();
             self.reading_detail = Some(reply);
             self.status = None;
         } else {
@@ -93,6 +99,18 @@ impl History {
                     self.detail(services, id);
                 }
                 if let Some(detail) = &self.detail {
+                    self.print.show(
+                        ui,
+                        id.with("detail-print"),
+                        &services.view,
+                        PrintIdentity {
+                            kind: PrintKind::Sales,
+                            id: detail.sale_id.get(),
+                            version: detail.version.as_str().to_owned(),
+                        },
+                        || PrintDocument::sales(detail),
+                        |request: PrintRequest| services.port.submit(Request::Print(request)),
+                    );
                     egui::ScrollArea::vertical()
                         .max_height(285.0)
                         .show(ui, |ui| show_detail(ui, detail));
@@ -105,12 +123,22 @@ impl History {
                 }
             });
         self.open = open;
+        if let Some(status) = self.print.revoked_detail() {
+            self.page = None;
+            self.detail = None;
+            self.reading = None;
+            self.reading_detail = None;
+            self.print = PrintUi::default();
+            self.status = Some(status);
+            context.request_repaint();
+        }
     }
 
     fn read_failed(&mut self, error: RequestFailure) {
         if error.error == ClientError::Forbidden {
             self.page = None;
             self.detail = None;
+            self.print = PrintUi::default();
             self.reading = None;
             self.reading_detail = None;
         }
@@ -150,7 +178,7 @@ impl History {
                 for item in &page.items {
                     if ui
                         .add_enabled(
-                            self.reading_detail.is_none(),
+                            self.reading_detail.is_none() && !self.print.busy(),
                             Button::new(format!(
                                 "Mở {} · {} · {}",
                                 item.sale_number,

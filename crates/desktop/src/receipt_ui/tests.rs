@@ -285,3 +285,167 @@ fn a_reference_reply_from_the_previous_auth_generation_is_discarded() {
     assert!(harness.state().receipt.lines[0].product.is_none());
     assert!(harness.query_by_label("Chọn Kết quả cũ · ID 17").is_none());
 }
+
+fn authorized_receipt_detail() -> Harness<'static, State> {
+    use api_client::dto::{ReceiptDetail, Web3Page, decode_success};
+
+    let mut harness = harness(ReceiptDraft::default(), None);
+    harness.state().port.grant(true, false, false);
+    harness.run();
+    click(&mut harness, "Các phiếu nhập gần đây");
+    let Request::History(1, reply) = harness.state().port.take() else {
+        panic!("expected first read-only history page");
+    };
+    let page: Web3Page<ReceiptDetail> = decode_success(include_str!(
+        "../../../../contracts/fixtures/web3-v1/receipt-list-response.json"
+    ))
+    .unwrap();
+    assert!(reply.send(Ok(page)).is_ok());
+    harness.run();
+    assert!(harness.query_by_label("Xem trước khi in").is_none());
+
+    click(&mut harness, "Mở GR0000000042 · 2024-02-29 · Nháp");
+    let Request::Detail(id, reply) = harness.state().port.take() else {
+        panic!("expected authorized active detail");
+    };
+    assert_eq!(id, 9_007_199_254_740_993);
+    assert!(
+        reply
+            .send(Ok(decode_success(include_str!(
+                "../../../../contracts/fixtures/web3-v1/receipt-get-posted-response.json"
+            ))
+            .unwrap()))
+            .is_ok()
+    );
+    harness.run();
+    assert!(harness.query_by_label("Xem trước khi in").is_some());
+    assert!(harness.state().port.empty());
+    harness
+}
+
+#[test]
+fn current_receipt_preview_supports_unavailable_printer_cancel_and_single_confirm() {
+    use crate::{
+        print_ui::PrintRequest,
+        printing::PrintKind,
+        printing_runtime::{PrintFailure, PrinterChoice},
+    };
+
+    let mut harness = authorized_receipt_detail();
+    click(&mut harness, "Xem trước khi in");
+    assert!(harness.query_by_label("Trang 1 / 1").is_some());
+    assert!(
+        harness
+            .query_by_label(
+                "Nguồn dữ liệu: Chi tiết máy chủ · ID 9007199254740993 · phiên bản AAAAAAAAAAM="
+            )
+            .is_some()
+    );
+    let Request::Print(PrintRequest::Printers(reply)) = harness.state().port.take() else {
+        panic!("preview must first discover printers");
+    };
+    assert!(
+        reply
+            .send(Ok(vec![PrinterChoice {
+                name: "Máy in ngoại tuyến".into(),
+                available: false
+            }]))
+            .is_ok()
+    );
+    harness.run();
+    assert!(
+        harness
+            .query_by_label("Không có máy in khả dụng.")
+            .is_some()
+    );
+    click(&mut harness, "In chứng từ");
+    assert!(harness.state().port.empty());
+
+    click(&mut harness, "Thử tìm máy in lại");
+    let Request::Print(PrintRequest::Printers(reply)) = harness.state().port.take() else {
+        panic!("expected explicit discovery retry");
+    };
+    assert!(
+        reply
+            .send(Ok(vec![PrinterChoice {
+                name: "Máy in thử nghiệm".into(),
+                available: true
+            }]))
+            .is_ok()
+    );
+    harness.run();
+    click(&mut harness, "Chọn máy in");
+    click(&mut harness, "Máy in thử nghiệm");
+    click(&mut harness, "In chứng từ");
+    assert!(harness.state().port.empty());
+    click(&mut harness, "Hủy in");
+    assert!(harness.state().port.empty());
+    click(&mut harness, "In chứng từ");
+    click(&mut harness, "Xác nhận gửi đến máy in");
+    let Request::Print(PrintRequest::Spool(document, printer, reply)) = harness.state().port.take()
+    else {
+        panic!("expected one print-only request");
+    };
+    assert_eq!(document.identity.kind, PrintKind::Receipt);
+    assert_eq!(document.identity.id, 9_007_199_254_740_993);
+    assert_eq!(document.identity.version, "AAAAAAAAAAM=");
+    assert_eq!(printer, "Máy in thử nghiệm");
+    click(&mut harness, "In chứng từ");
+    assert!(harness.state().port.empty());
+
+    assert!(reply.send(Err(PrintFailure::Cancelled)).is_ok());
+    harness.run();
+    assert!(
+        harness
+            .query_by_label("Đã hủy in ở trình điều khiển máy in.")
+            .is_some()
+    );
+    assert!(harness.state().port.empty());
+    // Reprint remains a new print-only effect after an explicit confirmation.
+    click(&mut harness, "In chứng từ");
+    click(&mut harness, "Xác nhận gửi đến máy in");
+    let Request::Print(PrintRequest::Spool(reprint, _, reply)) = harness.state().port.take() else {
+        panic!("expected explicit reprint only");
+    };
+    assert_eq!(*reprint, *document);
+    assert!(reply.send(Ok(())).is_ok());
+    harness.run();
+    assert!(
+        harness
+            .query_by_label("Đã gửi chứng từ đến hàng đợi máy in.")
+            .is_some()
+    );
+    assert!(harness.state().port.empty());
+}
+
+#[test]
+fn an_expired_print_preview_cannot_send_a_job_after_permissions_change() {
+    use crate::{print_ui::PrintRequest, printing_runtime::PrinterChoice};
+
+    let mut harness = authorized_receipt_detail();
+    click(&mut harness, "Xem trước khi in");
+    let Request::Print(PrintRequest::Printers(reply)) = harness.state().port.take() else {
+        panic!("expected discovery");
+    };
+    assert!(
+        reply
+            .send(Ok(vec![PrinterChoice {
+                name: "Máy in thử nghiệm".into(),
+                available: true
+            }]))
+            .is_ok()
+    );
+    harness.run();
+    click(&mut harness, "Chọn máy in");
+    click(&mut harness, "Máy in thử nghiệm");
+    click(&mut harness, "In chứng từ");
+    assert!(harness.query_by_label("Xác nhận gửi đến máy in").is_some());
+
+    harness.state_mut().view.as_mut().unwrap().auth_generation += 1;
+    harness.run();
+    harness.state().port.grant(false, false, false);
+    harness.run();
+    assert!(harness.query_by_label("Xác nhận gửi đến máy in").is_none());
+    assert!(harness.query_by_label("Xem trước khi in").is_none());
+    assert!(harness.state().port.empty());
+}

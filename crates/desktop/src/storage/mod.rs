@@ -19,6 +19,7 @@ use tokio::{
 };
 
 use self::{drafts::DraftStore, layout::Layout, pending::PendingStore};
+use crate::diagnostics::{self, Event};
 
 pub(crate) const CAPACITY: usize = 16;
 
@@ -174,6 +175,9 @@ fn execute(directory: &Path, store: &mut Option<DraftStore>, command: Command) -
                     _ => Failure::Storage,
                 })
             });
+            if matches!(result, Err(Failure::Storage)) {
+                diagnostics::record_in(directory, Event::DraftStoreFailed);
+            }
             if matches!(effect, Effect::Restore(_)) {
                 let layout =
                     layout::load(&directory.join("layout"), scope).map_err(|_| Failure::Storage);
