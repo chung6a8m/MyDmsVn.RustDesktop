@@ -25,7 +25,7 @@ Thiết kế và roadmap được Owner chấp thuận ngày **01/12/2026 (Asia/
 - Host: [src/MyDmsVn.Server.AspNetCoreHost](https://github.com/chung6a8m/MyDmsVn-Vps/tree/489c74df3fdee0cad5b31b74dbf5c527e3b53fe5/src/MyDmsVn.Server.AspNetCoreHost).
 - Baseline đã đối chiếu: [`489c74df3fdee0cad5b31b74dbf5c527e3b53fe5`](https://github.com/chung6a8m/MyDmsVn-Vps/commit/489c74df3fdee0cad5b31b74dbf5c527e3b53fe5); `main` được kiểm tra lại ngày 01/12/2026 vẫn ở SHA này.
 
-RD-00B sẽ pin snapshot OpenAPI/corpus và kiểm chứng adapter Rust. Không yêu cầu máy người dùng có sibling checkout của backend hoặc truy cập OpenAPI trong Production.
+RD-00B ghim snapshot OpenAPI, corpus và bộ kiểm thử hợp đồng Rust tại [backend baseline](contracts/backend-baseline.json). Không yêu cầu máy người dùng có sibling checkout của backend hoặc truy cập OpenAPI trong Production.
 
 ## Chạy trên Windows
 

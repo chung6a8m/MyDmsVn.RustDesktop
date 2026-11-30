@@ -1,0 +1,3330 @@
+{
+  "formatVersion": 1,
+  "backend": {
+    "repository": "https://github.com/chung6a8m/MyDmsVn-Vps",
+    "commit": "489c74df3fdee0cad5b31b74dbf5c527e3b53fe5",
+    "routeInventorySource": "src/MyDmsVn.Server.AspNetCoreHost/Composition/NativeRouteContract.cs"
+  },
+  "sourceReferenceFormat": "Backend source references are repository-relative paths at backend.commit, optionally followed by #Symbol.",
+  "operationCount": 57,
+  "openApi": "openapi/v1-native.json",
+  "profiles": "profiles.json",
+  "transport": {
+    "source": "src/MyDmsVn.Server.AspNetCoreHost/CoreApiBoundary.cs",
+    "scheme": "https",
+    "host": "exact authority of configured public HTTPS origin",
+    "forbiddenAtAdmission": [
+      "Forwarded",
+      "X-Forwarded-*"
+    ],
+    "optionalHeader": {
+      "X-Correlation-ID": "one [A-Za-z0-9_-]{1,128} value; host generates an ID otherwise"
+    },
+    "responseHeaders": {
+      "X-Correlation-ID": "correlation ID",
+      "Cache-Control": "no-store",
+      "WWW-Authenticate": "Bearer on bearer admission failure"
+    },
+    "bodyLimitBytesDefault": 1048576,
+    "cookie": {
+      "name": "__Host-mydmsvn-rt",
+      "format": "canonical-lowercase-uuid-v4",
+      "path": "/",
+      "hostOnly": true,
+      "secure": true,
+      "httpOnly": true,
+      "sameSite": "Strict",
+      "login": "issue",
+      "refresh": "rotate",
+      "logout": "expire even if no valid cookie was supplied",
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Auth/AuthController.cs"
+    }
+  },
+  "requestConventions": {
+    "bodyNull": "Empty request body required.",
+    "emptyQuery": "Query parameters are rejected.",
+    "queryNull": "No endpoint-specific query validation.",
+    "strictQueryPolicySource": "src/MyDmsVn.Server.AspNetCoreHost/Http/Binding/V1QueryPolicy.cs",
+    "bodySchemaNotes": "Read request binding sources for exact media type, lexical forms, required/null handling, duplicate rejection and field allowlists.",
+    "healthException": "Health action does not parse query/body; admission still checks transport, supplied bearer, bounded body and audit readiness."
+  },
+  "envelopes": {
+    "success": {
+      "jsonField": "data",
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Http/Errors/V1ApiResults.cs#V1SuccessEnvelope"
+    },
+    "error": {
+      "jsonField": "error",
+      "requiredFields": [
+        "code",
+        "message",
+        "details"
+      ],
+      "optionalFields": [
+        "correlationId"
+      ],
+      "schema": "openapi/v1-native.json#/components/schemas/V1ErrorEnvelope",
+      "sources": [
+        "src/MyDmsVn.Server.AspNetCoreHost/Http/Errors/V1ApiResults.cs",
+        "src/MyDmsVn.Contracts/ApiError.cs",
+        "src/MyDmsVn.Contracts/ApiErrorDetail.cs"
+      ],
+      "httpStatusSource": "transport",
+      "operationErrors": {
+        "Auth.Unauthorized": 401,
+        "Auth.Forbidden": 403,
+        "Operation.NotObserved": 404,
+        "Deployment.EpochMismatch": 409,
+        "Idempotency.KeyConflict": 409,
+        "Idempotency.FingerprintMismatch": 409,
+        "Operation.ResultExpired": 410,
+        "Operation.ResultUnavailable": 503,
+        "Operation.Unavailable": 503
+      }
+    }
+  },
+  "journalOperationPermissions": {
+    "Sales.Create": "Sales.Receipts.Write",
+    "Sales.Update": "Sales.Receipts.Write",
+    "Sales.Post": "Sales.Receipts.Post",
+    "Receipt.Create": "Inventory.GoodsReceipts.Write",
+    "Receipt.Update": "Inventory.GoodsReceipts.Write",
+    "Receipt.Post": "Inventory.GoodsReceipts.Post"
+  },
+  "journalPolicy": {
+    "fingerprint": {
+      "contractVersion": "web4-v1",
+      "digest": "SHA-256 lowercase hex of canonical UTF-8 intent",
+      "canonicalizerSource": "src/MyDmsVn.Server.AspNetCoreHost/Http/Operations/V1OperationCanonicalizer.cs",
+      "contextFactorySource": "src/MyDmsVn.Server.AspNetCoreHost/Http/Operations/V1OperationContextFactory.cs",
+      "vectors": "fixtures/web4-v1/fingerprint-vectors.json",
+      "identity": [
+        "actorUserId",
+        "deploymentEpoch",
+        "operationId",
+        "operationKind",
+        "method",
+        "routeScope",
+        "requestTargetId",
+        "requestFingerprint"
+      ],
+      "rules": "Canonicalize the validated intent with kind, method, route, target, field-specific decimal normalization, note/null and original line order. Persist the original identity and digest before dispatch."
+    },
+    "unjournalledBusinessWrites": {
+      "automaticResend": false,
+      "readbackProvesCausation": false,
+      "ambiguousResult": "UNKNOWN",
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Http/Binding/V1ValidatedRequestSource.cs#V1MutationRequestFormatter"
+    },
+    "web5": {
+      "terminalCertificateRequiredForNotExecuted": true,
+      "sameKeyResendEnabled": false,
+      "corpus": "fixtures/web5-resolution-v1/"
+    },
+    "web6": {
+      "defaultEnabled": false,
+      "automaticResend": false,
+      "eligibilityExecutesMutation": false,
+      "corpus": "fixtures/web6-resend-eligibility-v1/"
+    }
+  },
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/api/v1/auth/capabilities",
+      "order": 0,
+      "desktopApiRequired": false,
+      "gate": null,
+      "admission": "active-bearer",
+      "permission": {
+        "type": "reports-current-decisions",
+        "queryField": "feature",
+        "decisionKeys": {
+          "sales": [
+            "Sales.Receipts.Read",
+            "Sales.Receipts.Write",
+            "Sales.Receipts.Post"
+          ],
+          "goods-receipts": [
+            "Inventory.GoodsReceipts.Read",
+            "Inventory.GoodsReceipts.Write",
+            "Inventory.GoodsReceipts.Post"
+          ],
+          "inventory-balances": [
+            "Inventory.Balances.Read"
+          ],
+          "inventory-stock-card": [
+            "Inventory.StockCard.Read"
+          ]
+        },
+        "sources": [
+          "src/MyDmsVn.Server.AspNetCoreHost/Features/Auth/AuthController.cs#Capabilities",
+          "src/MyDmsVn.Server.Application/Sales/SalesPermissionDefinitions.cs#SalesPermissionKeys",
+          "src/MyDmsVn.Server.Application/Inventory/InventoryPermissionDefinitions.cs#InventoryPermissionKeys"
+        ]
+      },
+      "headers": {
+        "required": {
+          "Authorization": "Bearer <active access token>"
+        },
+        "optional": {
+          "Origin": "exact configured public HTTPS origin"
+        },
+        "forbidden": [
+          "X-Refresh-Token",
+          "Refresh-Token"
+        ]
+      },
+      "request": {
+        "body": null,
+        "query": [
+          {
+            "name": "feature",
+            "required": true,
+            "values": [
+              "sales",
+              "goods-receipts",
+              "inventory-balances",
+              "inventory-stock-card"
+            ],
+            "rawExact": true
+          }
+        ],
+        "path": {}
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfCapabilitiesResponse",
+        "errorEnvelopeRef": "#/envelopes/error",
+        "fixtures": [
+          "fixtures/web2-v1/auth-capabilities-response.json"
+        ]
+      },
+      "journal": {
+        "type": "read-only"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Auth/AuthController.cs#Capabilities",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1auth~1capabilities/get"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/auth/me",
+      "order": 0,
+      "desktopApiRequired": false,
+      "gate": null,
+      "admission": "active-bearer",
+      "permission": {
+        "type": "none"
+      },
+      "headers": {
+        "required": {
+          "Authorization": "Bearer <active access token>"
+        },
+        "optional": {
+          "Origin": "exact configured public HTTPS origin"
+        },
+        "forbidden": [
+          "X-Refresh-Token",
+          "Refresh-Token"
+        ]
+      },
+      "request": {
+        "body": null,
+        "query": [],
+        "path": {}
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfCurrentUserDto",
+        "errorEnvelopeRef": "#/envelopes/error",
+        "fixtures": [
+          "fixtures/web2-v1/auth-me-response.json"
+        ]
+      },
+      "journal": {
+        "type": "read-only"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Auth/AuthController.cs#Me",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1auth~1me/get"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/catalog/customers",
+      "order": 0,
+      "desktopApiRequired": true,
+      "gate": "DesktopApiEnabled",
+      "admission": "active-bearer",
+      "permission": {
+        "type": "fixed",
+        "key": "Catalog.Customers.Read",
+        "sources": [
+          "src/MyDmsVn.Server.Application/Catalog/OtherCatalogFeatureRequests.cs#ListCustomersQuery",
+          "src/MyDmsVn.Server.Application/Catalog/CatalogPermissionDefinitions.cs#CatalogPermissionKeys"
+        ]
+      },
+      "headers": {
+        "required": {
+          "Authorization": "Bearer <active access token>"
+        },
+        "optional": {
+          "Origin": "exact configured public HTTPS origin"
+        }
+      },
+      "request": {
+        "body": null,
+        "query": [
+          {
+            "name": "search",
+            "required": false
+          },
+          {
+            "name": "pageNumber",
+            "required": false,
+            "default": 1
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "default": 50
+          },
+          {
+            "name": "includeInactive",
+            "required": false,
+            "default": false
+          }
+        ],
+        "path": {},
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/CatalogCrudQueryDtos.cs#CatalogCrudQueryBinder"
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfPagedResultOfCustomerDto",
+        "errorEnvelopeRef": "#/envelopes/error"
+      },
+      "journal": {
+        "type": "read-only"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/CustomersController.cs#List",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1catalog~1customers/get"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/catalog/customers/lookup",
+      "order": 0,
+      "desktopApiRequired": false,
+      "gate": null,
+      "admission": "active-bearer",
+      "permission": {
+        "type": "fixed",
+        "key": "Catalog.Customers.Read",
+        "sources": [
+          "src/MyDmsVn.Server.Application/Catalog/OtherCatalogRequests.cs#LookupCustomersQuery",
+          "src/MyDmsVn.Server.Application/Catalog/CatalogPermissionDefinitions.cs#CatalogPermissionKeys"
+        ]
+      },
+      "headers": {
+        "required": {
+          "Authorization": "Bearer <active access token>"
+        },
+        "optional": {
+          "Origin": "exact configured public HTTPS origin"
+        }
+      },
+      "request": {
+        "body": null,
+        "query": [
+          {
+            "name": "search",
+            "required": false
+          },
+          {
+            "name": "limit",
+            "required": true
+          }
+        ],
+        "path": {},
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/CatalogLookupQuery.cs#CatalogLookupQueryBinder",
+        "fixtures": [
+          "fixtures/web2-v1/catalog-lookup-query.json"
+        ]
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfIReadOnlyListOfCatalogLookupDto",
+        "errorEnvelopeRef": "#/envelopes/error",
+        "fixtures": [
+          "fixtures/web2-v1/catalog-customers-response.json"
+        ]
+      },
+      "journal": {
+        "type": "read-only"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/CatalogLookupController.cs#Customers",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1catalog~1customers~1lookup/get"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/catalog/customers/{id:int}",
+      "order": 0,
+      "desktopApiRequired": true,
+      "gate": "DesktopApiEnabled",
+      "admission": "active-bearer",
+      "permission": {
+        "type": "fixed",
+        "key": "Catalog.Customers.Read",
+        "sources": [
+          "src/MyDmsVn.Server.Application/Catalog/OtherCatalogFeatureRequests.cs#GetCustomerByIdQuery",
+          "src/MyDmsVn.Server.Application/Catalog/CatalogPermissionDefinitions.cs#CatalogPermissionKeys"
+        ]
+      },
+      "headers": {
+        "required": {
+          "Authorization": "Bearer <active access token>"
+        },
+        "optional": {
+          "Origin": "exact configured public HTTPS origin"
+        }
+      },
+      "request": {
+        "body": null,
+        "query": [],
+        "path": {
+          "id": "canonical-positive-int32"
+        },
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/CatalogCrudQueryDtos.cs#V1CatalogRouteAttribute"
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfCustomerDto",
+        "errorEnvelopeRef": "#/envelopes/error"
+      },
+      "journal": {
+        "type": "read-only"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/CustomersController.cs#Get",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1catalog~1customers~1{id}/get"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/catalog/employees",
+      "order": 0,
+      "desktopApiRequired": true,
+      "gate": "DesktopApiEnabled",
+      "admission": "active-bearer",
+      "permission": {
+        "type": "fixed",
+        "key": "Catalog.Employees.Read",
+        "sources": [
+          "src/MyDmsVn.Server.Application/Catalog/OtherCatalogFeatureRequests.cs#ListEmployeesQuery",
+          "src/MyDmsVn.Server.Application/Catalog/CatalogPermissionDefinitions.cs#CatalogPermissionKeys"
+        ]
+      },
+      "headers": {
+        "required": {
+          "Authorization": "Bearer <active access token>"
+        },
+        "optional": {
+          "Origin": "exact configured public HTTPS origin"
+        }
+      },
+      "request": {
+        "body": null,
+        "query": [
+          {
+            "name": "search",
+            "required": false
+          },
+          {
+            "name": "pageNumber",
+            "required": false,
+            "default": 1
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "default": 50
+          },
+          {
+            "name": "includeInactive",
+            "required": false,
+            "default": false
+          }
+        ],
+        "path": {},
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/CatalogCrudQueryDtos.cs#CatalogCrudQueryBinder"
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfPagedResultOfEmployeeDto",
+        "errorEnvelopeRef": "#/envelopes/error"
+      },
+      "journal": {
+        "type": "read-only"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/EmployeesController.cs#List",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1catalog~1employees/get"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/catalog/employees/lookup",
+      "order": 0,
+      "desktopApiRequired": false,
+      "gate": null,
+      "admission": "active-bearer",
+      "permission": {
+        "type": "fixed",
+        "key": "Catalog.Employees.Read",
+        "sources": [
+          "src/MyDmsVn.Server.Application/Catalog/OtherCatalogRequests.cs#LookupEmployeesQuery",
+          "src/MyDmsVn.Server.Application/Catalog/CatalogPermissionDefinitions.cs#CatalogPermissionKeys"
+        ]
+      },
+      "headers": {
+        "required": {
+          "Authorization": "Bearer <active access token>"
+        },
+        "optional": {
+          "Origin": "exact configured public HTTPS origin"
+        }
+      },
+      "request": {
+        "body": null,
+        "query": [
+          {
+            "name": "search",
+            "required": false
+          },
+          {
+            "name": "limit",
+            "required": true
+          }
+        ],
+        "path": {},
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/CatalogLookupQuery.cs#CatalogLookupQueryBinder",
+        "fixtures": [
+          "fixtures/web2-v1/catalog-lookup-query.json"
+        ]
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfIReadOnlyListOfCatalogLookupDto",
+        "errorEnvelopeRef": "#/envelopes/error",
+        "fixtures": [
+          "fixtures/web2-v1/catalog-employees-response.json"
+        ]
+      },
+      "journal": {
+        "type": "read-only"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/CatalogLookupController.cs#Employees",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1catalog~1employees~1lookup/get"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/catalog/employees/{id:int}",
+      "order": 0,
+      "desktopApiRequired": true,
+      "gate": "DesktopApiEnabled",
+      "admission": "active-bearer",
+      "permission": {
+        "type": "fixed",
+        "key": "Catalog.Employees.Read",
+        "sources": [
+          "src/MyDmsVn.Server.Application/Catalog/OtherCatalogFeatureRequests.cs#GetEmployeeByIdQuery",
+          "src/MyDmsVn.Server.Application/Catalog/CatalogPermissionDefinitions.cs#CatalogPermissionKeys"
+        ]
+      },
+      "headers": {
+        "required": {
+          "Authorization": "Bearer <active access token>"
+        },
+        "optional": {
+          "Origin": "exact configured public HTTPS origin"
+        }
+      },
+      "request": {
+        "body": null,
+        "query": [],
+        "path": {
+          "id": "canonical-positive-int32"
+        },
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/CatalogCrudQueryDtos.cs#V1CatalogRouteAttribute"
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfEmployeeDto",
+        "errorEnvelopeRef": "#/envelopes/error"
+      },
+      "journal": {
+        "type": "read-only"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/EmployeesController.cs#Get",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1catalog~1employees~1{id}/get"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/catalog/products",
+      "order": 0,
+      "desktopApiRequired": true,
+      "gate": "DesktopApiEnabled",
+      "admission": "active-bearer",
+      "permission": {
+        "type": "fixed",
+        "key": "Catalog.Products.Read",
+        "sources": [
+          "src/MyDmsVn.Server.Application/Catalog/ProductFeatures.cs#ListProductsQuery",
+          "src/MyDmsVn.Server.Application/Catalog/CatalogPermissionDefinitions.cs#CatalogPermissionKeys"
+        ]
+      },
+      "headers": {
+        "required": {
+          "Authorization": "Bearer <active access token>"
+        },
+        "optional": {
+          "Origin": "exact configured public HTTPS origin"
+        }
+      },
+      "request": {
+        "body": null,
+        "query": [
+          {
+            "name": "search",
+            "required": false
+          },
+          {
+            "name": "pageNumber",
+            "required": false,
+            "default": 1
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "default": 50
+          },
+          {
+            "name": "includeInactive",
+            "required": false,
+            "default": false
+          }
+        ],
+        "path": {},
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/CatalogCrudQueryDtos.cs#CatalogCrudQueryBinder"
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfPagedResultOfProductDto",
+        "errorEnvelopeRef": "#/envelopes/error"
+      },
+      "journal": {
+        "type": "read-only"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/ProductsController.cs#List",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1catalog~1products/get"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/catalog/products/lookup",
+      "order": 0,
+      "desktopApiRequired": false,
+      "gate": null,
+      "admission": "active-bearer",
+      "permission": {
+        "type": "fixed",
+        "key": "Catalog.Products.Read",
+        "sources": [
+          "src/MyDmsVn.Server.Application/Catalog/ProductFeatures.cs#LookupProductsQuery",
+          "src/MyDmsVn.Server.Application/Catalog/CatalogPermissionDefinitions.cs#CatalogPermissionKeys"
+        ]
+      },
+      "headers": {
+        "required": {
+          "Authorization": "Bearer <active access token>"
+        },
+        "optional": {
+          "Origin": "exact configured public HTTPS origin"
+        }
+      },
+      "request": {
+        "body": null,
+        "query": [
+          {
+            "name": "search",
+            "required": false
+          },
+          {
+            "name": "limit",
+            "required": true
+          }
+        ],
+        "path": {},
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/CatalogLookupQuery.cs#CatalogLookupQueryBinder",
+        "fixtures": [
+          "fixtures/web2-v1/catalog-lookup-query.json"
+        ]
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfIReadOnlyListOfCatalogLookupDto",
+        "errorEnvelopeRef": "#/envelopes/error",
+        "fixtures": [
+          "fixtures/web2-v1/catalog-products-response.json"
+        ]
+      },
+      "journal": {
+        "type": "read-only"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/CatalogLookupController.cs#Products",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1catalog~1products~1lookup/get"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/catalog/products/{id:int}",
+      "order": 0,
+      "desktopApiRequired": true,
+      "gate": "DesktopApiEnabled",
+      "admission": "active-bearer",
+      "permission": {
+        "type": "fixed",
+        "key": "Catalog.Products.Read",
+        "sources": [
+          "src/MyDmsVn.Server.Application/Catalog/ProductFeatures.cs#GetProductByIdQuery",
+          "src/MyDmsVn.Server.Application/Catalog/CatalogPermissionDefinitions.cs#CatalogPermissionKeys"
+        ]
+      },
+      "headers": {
+        "required": {
+          "Authorization": "Bearer <active access token>"
+        },
+        "optional": {
+          "Origin": "exact configured public HTTPS origin"
+        }
+      },
+      "request": {
+        "body": null,
+        "query": [],
+        "path": {
+          "id": "canonical-positive-int32"
+        },
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/CatalogCrudQueryDtos.cs#V1CatalogRouteAttribute"
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfProductDto",
+        "errorEnvelopeRef": "#/envelopes/error"
+      },
+      "journal": {
+        "type": "read-only"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/ProductsController.cs#Get",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1catalog~1products~1{id}/get"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/catalog/warehouses",
+      "order": 0,
+      "desktopApiRequired": true,
+      "gate": "DesktopApiEnabled",
+      "admission": "active-bearer",
+      "permission": {
+        "type": "fixed",
+        "key": "Catalog.Warehouses.Read",
+        "sources": [
+          "src/MyDmsVn.Server.Application/Catalog/OtherCatalogFeatureRequests.cs#ListWarehousesQuery",
+          "src/MyDmsVn.Server.Application/Catalog/CatalogPermissionDefinitions.cs#CatalogPermissionKeys"
+        ]
+      },
+      "headers": {
+        "required": {
+          "Authorization": "Bearer <active access token>"
+        },
+        "optional": {
+          "Origin": "exact configured public HTTPS origin"
+        }
+      },
+      "request": {
+        "body": null,
+        "query": [
+          {
+            "name": "search",
+            "required": false
+          },
+          {
+            "name": "pageNumber",
+            "required": false,
+            "default": 1
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "default": 50
+          },
+          {
+            "name": "includeInactive",
+            "required": false,
+            "default": false
+          }
+        ],
+        "path": {},
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/CatalogCrudQueryDtos.cs#CatalogCrudQueryBinder"
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfPagedResultOfWarehouseDto",
+        "errorEnvelopeRef": "#/envelopes/error"
+      },
+      "journal": {
+        "type": "read-only"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/WarehousesController.cs#List",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1catalog~1warehouses/get"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/catalog/warehouses/lookup",
+      "order": 0,
+      "desktopApiRequired": false,
+      "gate": null,
+      "admission": "active-bearer",
+      "permission": {
+        "type": "fixed",
+        "key": "Catalog.Warehouses.Read",
+        "sources": [
+          "src/MyDmsVn.Server.Application/Catalog/OtherCatalogRequests.cs#LookupWarehousesQuery",
+          "src/MyDmsVn.Server.Application/Catalog/CatalogPermissionDefinitions.cs#CatalogPermissionKeys"
+        ]
+      },
+      "headers": {
+        "required": {
+          "Authorization": "Bearer <active access token>"
+        },
+        "optional": {
+          "Origin": "exact configured public HTTPS origin"
+        }
+      },
+      "request": {
+        "body": null,
+        "query": [
+          {
+            "name": "search",
+            "required": false
+          },
+          {
+            "name": "limit",
+            "required": true
+          }
+        ],
+        "path": {},
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/CatalogLookupQuery.cs#CatalogLookupQueryBinder",
+        "fixtures": [
+          "fixtures/web2-v1/catalog-lookup-query.json"
+        ]
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfIReadOnlyListOfCatalogLookupDto",
+        "errorEnvelopeRef": "#/envelopes/error",
+        "fixtures": [
+          "fixtures/web2-v1/catalog-warehouses-response.json"
+        ]
+      },
+      "journal": {
+        "type": "read-only"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/CatalogLookupController.cs#Warehouses",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1catalog~1warehouses~1lookup/get"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/catalog/warehouses/{id:int}",
+      "order": 0,
+      "desktopApiRequired": true,
+      "gate": "DesktopApiEnabled",
+      "admission": "active-bearer",
+      "permission": {
+        "type": "fixed",
+        "key": "Catalog.Warehouses.Read",
+        "sources": [
+          "src/MyDmsVn.Server.Application/Catalog/OtherCatalogFeatureRequests.cs#GetWarehouseByIdQuery",
+          "src/MyDmsVn.Server.Application/Catalog/CatalogPermissionDefinitions.cs#CatalogPermissionKeys"
+        ]
+      },
+      "headers": {
+        "required": {
+          "Authorization": "Bearer <active access token>"
+        },
+        "optional": {
+          "Origin": "exact configured public HTTPS origin"
+        }
+      },
+      "request": {
+        "body": null,
+        "query": [],
+        "path": {
+          "id": "canonical-positive-int32"
+        },
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/CatalogCrudQueryDtos.cs#V1CatalogRouteAttribute"
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfWarehouseDto",
+        "errorEnvelopeRef": "#/envelopes/error"
+      },
+      "journal": {
+        "type": "read-only"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/WarehousesController.cs#Get",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1catalog~1warehouses~1{id}/get"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/foundation/status",
+      "order": 0,
+      "desktopApiRequired": true,
+      "gate": "DesktopApiEnabled",
+      "admission": "active-bearer",
+      "permission": {
+        "type": "none",
+        "sources": [
+          "src/MyDmsVn.Server.Application/GetFoundationStatusQueryHandler.cs#Handle"
+        ]
+      },
+      "headers": {
+        "required": {
+          "Authorization": "Bearer <active access token>"
+        },
+        "optional": {
+          "Origin": "exact configured public HTTPS origin"
+        }
+      },
+      "request": {
+        "body": null,
+        "query": [
+          {
+            "name": "clientName",
+            "required": true
+          }
+        ],
+        "path": {},
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Security/SecurityQueryDtos.cs#SecurityQueryBinder"
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfFoundationStatus",
+        "errorEnvelopeRef": "#/envelopes/error"
+      },
+      "journal": {
+        "type": "read-only"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Foundation/FoundationController.cs#Status",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1foundation~1status/get"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/goods-receipts",
+      "order": 0,
+      "desktopApiRequired": false,
+      "gate": null,
+      "admission": "active-bearer",
+      "permission": {
+        "type": "fixed",
+        "key": "Inventory.GoodsReceipts.Read",
+        "sources": [
+          "src/MyDmsVn.Server.Application/Inventory/GoodsReceiptQueries.cs#ListGoodsReceiptsQuery",
+          "src/MyDmsVn.Server.Application/Inventory/InventoryPermissionDefinitions.cs#InventoryPermissionKeys"
+        ]
+      },
+      "headers": {
+        "required": {
+          "Authorization": "Bearer <active access token>"
+        },
+        "optional": {
+          "Origin": "exact configured public HTTPS origin"
+        }
+      },
+      "request": {
+        "body": null,
+        "query": [
+          {
+            "name": "pageNumber",
+            "required": true
+          },
+          {
+            "name": "pageSize",
+            "required": true
+          },
+          {
+            "name": "warehouseId",
+            "required": false
+          },
+          {
+            "name": "status",
+            "required": false
+          },
+          {
+            "name": "search",
+            "required": false
+          }
+        ],
+        "path": {},
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Inventory/InventoryQueryDtos.cs#Web3ListBinder",
+        "fixtures": [
+          "fixtures/web3-v1/receipt-list-query.json"
+        ]
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfWeb3PageResponseOfReceiptDetailResponse",
+        "errorEnvelopeRef": "#/envelopes/error",
+        "fixtures": [
+          "fixtures/web3-v1/receipt-list-response.json"
+        ]
+      },
+      "journal": {
+        "type": "read-only"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Receipts/GoodsReceiptsController.cs#List",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1goods-receipts/get"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/goods-receipts/{receiptId}",
+      "order": 0,
+      "desktopApiRequired": false,
+      "gate": null,
+      "admission": "active-bearer",
+      "permission": {
+        "type": "fixed",
+        "key": "Inventory.GoodsReceipts.Read",
+        "sources": [
+          "src/MyDmsVn.Server.Application/Inventory/GoodsReceiptQueries.cs#GetGoodsReceiptByIdQuery",
+          "src/MyDmsVn.Server.Application/Inventory/InventoryPermissionDefinitions.cs#InventoryPermissionKeys"
+        ]
+      },
+      "headers": {
+        "required": {
+          "Authorization": "Bearer <active access token>"
+        },
+        "optional": {
+          "Origin": "exact configured public HTTPS origin"
+        }
+      },
+      "request": {
+        "body": null,
+        "query": [],
+        "path": {
+          "receiptId": "canonical-positive-int64"
+        },
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Inventory/InventoryQueryDtos.cs#ReceiptIdBinder"
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfReceiptDetailResponse",
+        "errorEnvelopeRef": "#/envelopes/error",
+        "fixtures": [
+          "fixtures/web3-v1/receipt-get-draft-response.json",
+          "fixtures/web3-v1/receipt-get-posted-response.json"
+        ]
+      },
+      "journal": {
+        "type": "read-only"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Receipts/GoodsReceiptsController.cs#Get",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1goods-receipts~1{receiptId}/get"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/health",
+      "order": 0,
+      "desktopApiRequired": false,
+      "gate": null,
+      "admission": "anonymous-or-active-bearer",
+      "permission": {
+        "type": "none"
+      },
+      "headers": {
+        "optional": {
+          "Origin": "exact configured public HTTPS origin",
+          "Authorization": "Bearer <active access token>"
+        }
+      },
+      "request": {
+        "body": {
+          "type": "not-validated-by-action"
+        },
+        "query": null,
+        "path": {}
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfHealthResponse",
+        "errorEnvelopeRef": "#/envelopes/error"
+      },
+      "journal": {
+        "type": "health-check"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Auth/HealthController.cs#Get",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1health/get"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/inventory/balances",
+      "order": 0,
+      "desktopApiRequired": false,
+      "gate": null,
+      "admission": "active-bearer",
+      "permission": {
+        "type": "fixed",
+        "key": "Inventory.Balances.Read",
+        "sources": [
+          "src/MyDmsVn.Server.Application/Inventory/InventoryQueries.cs#GetStockBalancesQuery",
+          "src/MyDmsVn.Server.Application/Inventory/InventoryPermissionDefinitions.cs#InventoryPermissionKeys"
+        ]
+      },
+      "headers": {
+        "required": {
+          "Authorization": "Bearer <active access token>"
+        },
+        "optional": {
+          "Origin": "exact configured public HTTPS origin"
+        }
+      },
+      "request": {
+        "body": null,
+        "query": [
+          {
+            "name": "pageNumber",
+            "required": true
+          },
+          {
+            "name": "pageSize",
+            "required": true
+          },
+          {
+            "name": "warehouseId",
+            "required": false
+          },
+          {
+            "name": "productId",
+            "required": false
+          },
+          {
+            "name": "search",
+            "required": false
+          }
+        ],
+        "path": {},
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Inventory/InventoryQueryDtos.cs#Web3ListBinder",
+        "fixtures": [
+          "fixtures/web3-v1/balances-query.json"
+        ]
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfWeb3PageResponseOfStockBalanceResponse",
+        "errorEnvelopeRef": "#/envelopes/error",
+        "fixtures": [
+          "fixtures/web3-v1/balances-response.json"
+        ]
+      },
+      "journal": {
+        "type": "read-only"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Inventory/InventoryController.cs#Balances",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1inventory~1balances/get"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/inventory/stock-card",
+      "order": 0,
+      "desktopApiRequired": false,
+      "gate": null,
+      "admission": "active-bearer",
+      "permission": {
+        "type": "fixed",
+        "key": "Inventory.StockCard.Read",
+        "sources": [
+          "src/MyDmsVn.Server.Application/Inventory/InventoryQueries.cs#GetStockCardQuery",
+          "src/MyDmsVn.Server.Application/Inventory/InventoryPermissionDefinitions.cs#InventoryPermissionKeys"
+        ]
+      },
+      "headers": {
+        "required": {
+          "Authorization": "Bearer <active access token>"
+        },
+        "optional": {
+          "Origin": "exact configured public HTTPS origin"
+        }
+      },
+      "request": {
+        "body": null,
+        "query": [
+          {
+            "name": "pageNumber",
+            "required": true
+          },
+          {
+            "name": "pageSize",
+            "required": true
+          },
+          {
+            "name": "warehouseId",
+            "required": true
+          },
+          {
+            "name": "productId",
+            "required": true
+          },
+          {
+            "name": "fromUtc",
+            "required": false
+          },
+          {
+            "name": "toUtc",
+            "required": false
+          }
+        ],
+        "path": {},
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Inventory/InventoryQueryDtos.cs#Web3ListBinder",
+        "fixtures": [
+          "fixtures/web3-v1/stock-card-query.json"
+        ]
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfWeb3PageResponseOfStockCardResponse",
+        "errorEnvelopeRef": "#/envelopes/error",
+        "fixtures": [
+          "fixtures/web3-v1/stock-card-response.json"
+        ]
+      },
+      "journal": {
+        "type": "read-only"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Inventory/InventoryController.cs#StockCard",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1inventory~1stock-card/get"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/operations/context",
+      "order": 0,
+      "desktopApiRequired": false,
+      "gate": "Web4Enabled",
+      "admission": "active-bearer",
+      "permission": {
+        "type": "none"
+      },
+      "headers": {
+        "required": {
+          "Authorization": "Bearer <active access token>"
+        },
+        "optional": {
+          "Origin": "exact configured public HTTPS origin"
+        }
+      },
+      "request": {
+        "body": null,
+        "query": [],
+        "path": {},
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Operations/OperationReadBoundary.cs#OperationRequest"
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfOperationContextResponse",
+        "errorEnvelopeRef": "#/envelopes/error",
+        "fixtures": [
+          "fixtures/web4-v1/context-response.json"
+        ]
+      },
+      "journal": {
+        "type": "web4-context",
+        "executesBusinessMutation": false,
+        "corpus": "fixtures/web4-v1/"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Operations/OperationsController.cs#Context",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1operations~1context/get"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/operations/{operationId}",
+      "order": 1,
+      "desktopApiRequired": false,
+      "gate": "Web4Enabled",
+      "admission": "active-bearer",
+      "permission": {
+        "type": "by-owned-immutable-operation-kind",
+        "keysRef": "#/journalOperationPermissions",
+        "sources": [
+          "src/MyDmsVn.Server.Infrastructure/Operations/SqlWebOperationReadRepository.cs#ReadStatusAsync",
+          "src/MyDmsVn.Server.Application/Operations/WebOperationContext.cs#Permission"
+        ]
+      },
+      "headers": {
+        "required": {
+          "X-MyDmsVn-Deployment-Epoch": "canonical-nonempty-lowercase-uuid",
+          "X-MyDmsVn-Operation-Fingerprint": "sha256-lowercase-hex",
+          "Authorization": "Bearer <active access token>"
+        },
+        "optional": {
+          "Origin": "exact configured public HTTPS origin"
+        }
+      },
+      "request": {
+        "body": null,
+        "query": [],
+        "path": {
+          "operationId": "canonical-lowercase-uuid-v4"
+        },
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Operations/OperationReadBoundary.cs#OperationRequest"
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfOperationStatusResponse",
+        "errorEnvelopeRef": "#/envelopes/error",
+        "fixtures": [
+          "fixtures/web4-v1/sales-create-status.json"
+        ]
+      },
+      "journal": {
+        "type": "web4-status",
+        "executesBusinessMutation": false,
+        "corpus": "fixtures/web4-v1/"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Operations/OperationsController.cs#Status",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1operations~1{operationId}/get"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sales-receipts",
+      "order": 0,
+      "desktopApiRequired": false,
+      "gate": null,
+      "admission": "active-bearer",
+      "permission": {
+        "type": "fixed",
+        "key": "Sales.Receipts.Read",
+        "sources": [
+          "src/MyDmsVn.Server.Application/Sales/SalesReceiptQueries.cs#ListSalesReceiptsQuery",
+          "src/MyDmsVn.Server.Application/Sales/SalesPermissionDefinitions.cs#SalesPermissionKeys"
+        ]
+      },
+      "headers": {
+        "required": {
+          "Authorization": "Bearer <active access token>"
+        },
+        "optional": {
+          "Origin": "exact configured public HTTPS origin"
+        }
+      },
+      "request": {
+        "body": null,
+        "query": [
+          {
+            "name": "fromDate",
+            "required": false
+          },
+          {
+            "name": "toDate",
+            "required": false
+          },
+          {
+            "name": "customerId",
+            "required": false
+          },
+          {
+            "name": "warehouseId",
+            "required": false
+          },
+          {
+            "name": "employeeId",
+            "required": false
+          },
+          {
+            "name": "status",
+            "required": false
+          },
+          {
+            "name": "productId",
+            "required": false
+          },
+          {
+            "name": "search",
+            "required": false
+          },
+          {
+            "name": "pageSize",
+            "required": false
+          },
+          {
+            "name": "cursor",
+            "required": false
+          }
+        ],
+        "path": {},
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Sales/SalesListQuery.cs#SalesListQueryBinder",
+        "fixtures": [
+          "fixtures/web2-v1/sales-list-query.json"
+        ]
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfSalesListPageResponse",
+        "errorEnvelopeRef": "#/envelopes/error",
+        "fixtures": [
+          "fixtures/web2-v1/sales-list-response.json"
+        ]
+      },
+      "journal": {
+        "type": "read-only"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Sales/SalesReceiptsController.cs#List",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1sales-receipts/get"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sales-receipts/{saleId}",
+      "order": 0,
+      "desktopApiRequired": false,
+      "gate": null,
+      "admission": "active-bearer",
+      "permission": {
+        "type": "fixed",
+        "key": "Sales.Receipts.Read",
+        "sources": [
+          "src/MyDmsVn.Server.Application/Sales/SalesReceiptQueries.cs#GetSalesReceiptByIdQuery",
+          "src/MyDmsVn.Server.Application/Sales/SalesPermissionDefinitions.cs#SalesPermissionKeys"
+        ]
+      },
+      "headers": {
+        "required": {
+          "Authorization": "Bearer <active access token>"
+        },
+        "optional": {
+          "Origin": "exact configured public HTTPS origin"
+        }
+      },
+      "request": {
+        "body": null,
+        "query": [],
+        "path": {
+          "saleId": "canonical-positive-int64"
+        },
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Http/Binding/V1ScalarBinders.cs#SalesIdBinder"
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfSalesDetailResponse",
+        "errorEnvelopeRef": "#/envelopes/error",
+        "fixtures": [
+          "fixtures/web2-v1/sales-get-draft-response.json",
+          "fixtures/web2-v1/sales-get-posted-response.json"
+        ]
+      },
+      "journal": {
+        "type": "read-only"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Sales/SalesReceiptsController.cs#Get",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1sales-receipts~1{saleId}/get"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/security/permissions/catalog",
+      "order": 0,
+      "desktopApiRequired": true,
+      "gate": "DesktopApiEnabled",
+      "admission": "active-bearer",
+      "permission": {
+        "type": "fixed",
+        "key": "Security.Permissions.Read",
+        "sources": [
+          "src/MyDmsVn.Server.Application/Security/ListPermissionCatalogQuery.cs#ListPermissionCatalogQuery",
+          "src/MyDmsVn.Server.Application/Security/PermissionRegistryComposition.cs#SecurityPermissionKeys"
+        ]
+      },
+      "headers": {
+        "required": {
+          "Authorization": "Bearer <active access token>"
+        },
+        "optional": {
+          "Origin": "exact configured public HTTPS origin"
+        }
+      },
+      "request": {
+        "body": null,
+        "query": [],
+        "path": {},
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Security/SecurityQueryDtos.cs#V1SecurityNoQueryAttribute"
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfPermissionCatalogDto",
+        "errorEnvelopeRef": "#/envelopes/error"
+      },
+      "journal": {
+        "type": "read-only"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Security/SecurityController.cs#PermissionCatalog",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1security~1permissions~1catalog/get"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/security/permissions/check",
+      "order": 0,
+      "desktopApiRequired": true,
+      "gate": "DesktopApiEnabled",
+      "admission": "active-bearer",
+      "permission": {
+        "type": "reports-current-decision",
+        "queryField": "key",
+        "sources": [
+          "src/MyDmsVn.Server.Application/Security/CheckPermissionQueryHandler.cs#Handle"
+        ]
+      },
+      "headers": {
+        "required": {
+          "Authorization": "Bearer <active access token>"
+        },
+        "optional": {
+          "Origin": "exact configured public HTTPS origin"
+        }
+      },
+      "request": {
+        "body": null,
+        "query": [
+          {
+            "name": "key",
+            "required": true
+          }
+        ],
+        "path": {},
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Security/SecurityQueryDtos.cs#SecurityQueryBinder"
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfPermissionDecisionDto",
+        "errorEnvelopeRef": "#/envelopes/error"
+      },
+      "journal": {
+        "type": "read-only"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Security/SecurityController.cs#CheckPermission",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1security~1permissions~1check/get"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/security/roles",
+      "order": 0,
+      "desktopApiRequired": true,
+      "gate": "DesktopApiEnabled",
+      "admission": "active-bearer",
+      "permission": {
+        "type": "fixed",
+        "key": "Security.Roles.Manage",
+        "sources": [
+          "src/MyDmsVn.Server.Application/Security/SecurityAdministration.cs#ListSecurityRolesQuery",
+          "src/MyDmsVn.Server.Application/Security/PermissionRegistryComposition.cs#SecurityPermissionKeys"
+        ]
+      },
+      "headers": {
+        "required": {
+          "Authorization": "Bearer <active access token>"
+        },
+        "optional": {
+          "Origin": "exact configured public HTTPS origin"
+        }
+      },
+      "request": {
+        "body": null,
+        "query": [],
+        "path": {},
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Security/SecurityQueryDtos.cs#V1SecurityNoQueryAttribute"
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfIReadOnlyListOfSecurityRoleDto",
+        "errorEnvelopeRef": "#/envelopes/error"
+      },
+      "journal": {
+        "type": "read-only"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Security/SecurityController.cs#ListRoles",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1security~1roles/get"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/security/users",
+      "order": 0,
+      "desktopApiRequired": true,
+      "gate": "DesktopApiEnabled",
+      "admission": "active-bearer",
+      "permission": {
+        "type": "fixed",
+        "key": "Security.Users.Manage",
+        "sources": [
+          "src/MyDmsVn.Server.Application/Security/SecurityAdministration.cs#ListSecurityUsersQuery",
+          "src/MyDmsVn.Server.Application/Security/PermissionRegistryComposition.cs#SecurityPermissionKeys"
+        ]
+      },
+      "headers": {
+        "required": {
+          "Authorization": "Bearer <active access token>"
+        },
+        "optional": {
+          "Origin": "exact configured public HTTPS origin"
+        }
+      },
+      "request": {
+        "body": null,
+        "query": [],
+        "path": {},
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Security/SecurityQueryDtos.cs#V1SecurityNoQueryAttribute"
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfIReadOnlyListOfSecurityUserDto",
+        "errorEnvelopeRef": "#/envelopes/error"
+      },
+      "journal": {
+        "type": "read-only"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Security/SecurityController.cs#ListUsers",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1security~1users/get"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/operations/context",
+      "order": 0,
+      "desktopApiRequired": false,
+      "gate": "Web5Enabled",
+      "admission": "active-bearer",
+      "permission": {
+        "type": "none"
+      },
+      "headers": {
+        "required": {
+          "Authorization": "Bearer <active access token>"
+        },
+        "optional": {
+          "Origin": "exact configured public HTTPS origin"
+        }
+      },
+      "request": {
+        "body": null,
+        "query": [],
+        "path": {},
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Operations/OperationReadBoundary.cs#OperationRequest"
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfResolutionContextResponse",
+        "errorEnvelopeRef": "#/envelopes/error",
+        "fixtures": [
+          "fixtures/web5-resolution-v1/context-response.json"
+        ]
+      },
+      "journal": {
+        "type": "web5-context",
+        "executesBusinessMutation": false,
+        "corpus": "fixtures/web5-resolution-v1/"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Operations/ResolutionController.cs#Context",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v2~1operations~1context/get"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/operations/{operationId}/resolution",
+      "order": 1,
+      "desktopApiRequired": false,
+      "gate": "Web5Enabled",
+      "admission": "active-bearer",
+      "permission": {
+        "type": "by-owned-immutable-operation-kind",
+        "keysRef": "#/journalOperationPermissions",
+        "sources": [
+          "src/MyDmsVn.Server.Infrastructure/Operations/SqlWebOperationResolutionRepository.cs#ReadResolutionAsync",
+          "src/MyDmsVn.Server.Infrastructure/Operations/SqlWebOperationReadRepository.cs#ReadStatusAsync",
+          "src/MyDmsVn.Server.Application/Operations/WebOperationContext.cs#Permission"
+        ]
+      },
+      "headers": {
+        "required": {
+          "X-MyDmsVn-Deployment-Epoch": "canonical-nonempty-lowercase-uuid",
+          "X-MyDmsVn-Operation-Fingerprint": "sha256-lowercase-hex",
+          "Authorization": "Bearer <active access token>"
+        },
+        "optional": {
+          "Origin": "exact configured public HTTPS origin"
+        }
+      },
+      "request": {
+        "body": null,
+        "query": [],
+        "path": {
+          "operationId": "canonical-lowercase-uuid-v4"
+        },
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Operations/OperationReadBoundary.cs#OperationRequest"
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfResolutionResponse",
+        "errorEnvelopeRef": "#/envelopes/error",
+        "fixtures": [
+          "fixtures/web5-resolution-v1/sales-create-committed.json"
+        ]
+      },
+      "journal": {
+        "type": "web5-resolution",
+        "executesBusinessMutation": false,
+        "corpus": "fixtures/web5-resolution-v1/"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Operations/ResolutionController.cs#Resolution",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v2~1operations~1{operationId}~1resolution/get"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v3/operations/resend-context",
+      "order": 0,
+      "desktopApiRequired": false,
+      "gate": "Web6CandidateEnabled",
+      "admission": "active-bearer",
+      "permission": {
+        "type": "none"
+      },
+      "headers": {
+        "required": {
+          "Authorization": "Bearer <active access token>"
+        },
+        "optional": {
+          "Origin": "exact configured public HTTPS origin"
+        }
+      },
+      "request": {
+        "body": null,
+        "query": [],
+        "path": {},
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Operations/OperationReadBoundary.cs#OperationRequest"
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfResendContextResponse",
+        "errorEnvelopeRef": "#/envelopes/error",
+        "fixtures": [
+          "fixtures/web6-resend-eligibility-v1/context.json"
+        ]
+      },
+      "journal": {
+        "type": "web6-context",
+        "executesBusinessMutation": false,
+        "corpus": "fixtures/web6-resend-eligibility-v1/"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Operations/ResendController.cs#Context",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v3~1operations~1resend-context/get"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v3/operations/{operationId}/resend-eligibility",
+      "order": 2,
+      "desktopApiRequired": false,
+      "gate": "Web6CandidateEnabled",
+      "admission": "active-bearer",
+      "permission": {
+        "type": "by-operation-kind-header",
+        "header": "X-MyDmsVn-Operation-Kind",
+        "keysRef": "#/journalOperationPermissions",
+        "sources": [
+          "src/MyDmsVn.Server.Infrastructure/Operations/SqlWebOperationResendEligibilityRepository.cs",
+          "src/MyDmsVn.Server.Application/Operations/WebOperationContext.cs#Permission"
+        ]
+      },
+      "headers": {
+        "required": {
+          "X-MyDmsVn-Deployment-Epoch": "canonical-nonempty-lowercase-uuid",
+          "X-MyDmsVn-Operation-Fingerprint": "sha256-lowercase-hex",
+          "X-MyDmsVn-Operation-Kind": "journalOperationPermissions key",
+          "X-MyDmsVn-Resend-Receipt": "opaque-signed-web6-receipt",
+          "Authorization": "Bearer <active access token>"
+        },
+        "optional": {
+          "Origin": "exact configured public HTTPS origin"
+        },
+        "conditional": [
+          {
+            "when": "operation kind is Sales.Create or Receipt.Create",
+            "forbidden": [
+              "X-MyDmsVn-Operation-Target-Id"
+            ]
+          },
+          {
+            "when": "operation kind is update or post",
+            "required": {
+              "X-MyDmsVn-Operation-Target-Id": "canonical-positive-int64"
+            }
+          }
+        ]
+      },
+      "request": {
+        "body": null,
+        "query": [],
+        "path": {
+          "operationId": "canonical-lowercase-uuid-v4"
+        },
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Operations/OperationReadBoundary.cs#OperationRequest"
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfResendEligibilityResponse",
+        "errorEnvelopeRef": "#/envelopes/error",
+        "fixtures": [
+          "fixtures/web6-resend-eligibility-v1/eligibility-allow.json"
+        ]
+      },
+      "journal": {
+        "type": "web6-eligibility-read",
+        "executesBusinessMutation": false,
+        "corpus": "fixtures/web6-resend-eligibility-v1/"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Operations/ResendController.cs#Eligibility",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v3~1operations~1{operationId}~1resend-eligibility/get"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v3/operations/{operationId}/resend-receipt",
+      "order": 1,
+      "desktopApiRequired": false,
+      "gate": "Web6CandidateEnabled",
+      "admission": "active-bearer",
+      "permission": {
+        "type": "by-operation-kind-header",
+        "header": "X-MyDmsVn-Operation-Kind",
+        "keysRef": "#/journalOperationPermissions",
+        "sources": [
+          "src/MyDmsVn.Server.Infrastructure/Operations/SqlWebOperationResendEligibilityRepository.cs",
+          "src/MyDmsVn.Server.Application/Operations/WebOperationContext.cs#Permission"
+        ]
+      },
+      "headers": {
+        "required": {
+          "X-MyDmsVn-Deployment-Epoch": "canonical-nonempty-lowercase-uuid",
+          "X-MyDmsVn-Operation-Fingerprint": "sha256-lowercase-hex",
+          "X-MyDmsVn-Operation-Kind": "journalOperationPermissions key",
+          "Authorization": "Bearer <active access token>"
+        },
+        "optional": {
+          "Origin": "exact configured public HTTPS origin"
+        },
+        "conditional": [
+          {
+            "when": "operation kind is Sales.Create or Receipt.Create",
+            "forbidden": [
+              "X-MyDmsVn-Operation-Target-Id"
+            ]
+          },
+          {
+            "when": "operation kind is update or post",
+            "required": {
+              "X-MyDmsVn-Operation-Target-Id": "canonical-positive-int64"
+            }
+          }
+        ]
+      },
+      "request": {
+        "body": null,
+        "query": [],
+        "path": {
+          "operationId": "canonical-lowercase-uuid-v4"
+        },
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Operations/OperationReadBoundary.cs#OperationRequest"
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfResendReceiptResponse",
+        "errorEnvelopeRef": "#/envelopes/error",
+        "fixtures": [
+          "fixtures/web6-resend-eligibility-v1/sales-create-receipt.json"
+        ]
+      },
+      "journal": {
+        "type": "web6-receipt-issuance",
+        "executesBusinessMutation": false,
+        "corpus": "fixtures/web6-resend-eligibility-v1/"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Operations/ResendController.cs#Receipt",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v3~1operations~1{operationId}~1resend-receipt/get"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "order": 0,
+      "desktopApiRequired": false,
+      "gate": null,
+      "admission": "auth-cookie-boundary",
+      "permission": {
+        "type": "none"
+      },
+      "headers": {
+        "required": {
+          "X-Requested-With": "XMLHttpRequest",
+          "Origin": "exact configured public HTTPS origin",
+          "Content-Type": "application/json with optional UTF-8 charset"
+        },
+        "optional": {
+          "Sec-Fetch-Site": "same-origin"
+        },
+        "forbidden": [
+          "X-Refresh-Token",
+          "Refresh-Token",
+          "Content-Encoding"
+        ]
+      },
+      "request": {
+        "body": {
+          "mediaType": "application/json",
+          "charset": "utf-8",
+          "required": true,
+          "schema": "openapi/v1-native.json#/components/schemas/LoginBody",
+          "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Auth/AuthRequestDtos.cs#AuthLoginFormatter",
+          "fields": {
+            "username": "required non-blank string, at most 256 UTF-16 code units",
+            "password": "required nonempty string, at most 72 UTF-8 bytes"
+          }
+        },
+        "query": [],
+        "path": {},
+        "fixtures": [
+          "fixtures/web2-v1/auth-login-request.json"
+        ]
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfAuthenticatedResponse",
+        "errorEnvelopeRef": "#/envelopes/error",
+        "headers": [
+          "Set-Cookie",
+          "Retry-After"
+        ],
+        "fixtures": [
+          "fixtures/web2-v1/auth-token-response.json"
+        ]
+      },
+      "journal": {
+        "type": "session-lifecycle"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Auth/AuthController.cs#Login",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1auth~1login/post"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/logout",
+      "order": 0,
+      "desktopApiRequired": false,
+      "gate": null,
+      "admission": "auth-cookie-boundary",
+      "permission": {
+        "type": "none"
+      },
+      "headers": {
+        "required": {
+          "X-Requested-With": "XMLHttpRequest",
+          "Origin": "exact configured public HTTPS origin"
+        },
+        "optional": {
+          "Cookie": "__Host-mydmsvn-rt",
+          "Sec-Fetch-Site": "same-origin"
+        },
+        "forbidden": [
+          "X-Refresh-Token",
+          "Refresh-Token"
+        ]
+      },
+      "request": {
+        "body": null,
+        "query": [],
+        "path": {}
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfLogoutResponse",
+        "errorEnvelopeRef": "#/envelopes/error",
+        "headers": [
+          "Set-Cookie"
+        ],
+        "fixtures": [
+          "fixtures/web2-v1/auth-logout-response.json"
+        ]
+      },
+      "journal": {
+        "type": "session-lifecycle"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Auth/AuthController.cs#Logout",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1auth~1logout/post"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/refresh",
+      "order": 0,
+      "desktopApiRequired": false,
+      "gate": null,
+      "admission": "auth-cookie-boundary",
+      "permission": {
+        "type": "none"
+      },
+      "headers": {
+        "required": {
+          "X-Requested-With": "XMLHttpRequest",
+          "Cookie": "__Host-mydmsvn-rt",
+          "Origin": "exact configured public HTTPS origin"
+        },
+        "optional": {
+          "Sec-Fetch-Site": "same-origin"
+        },
+        "forbidden": [
+          "X-Refresh-Token",
+          "Refresh-Token"
+        ]
+      },
+      "request": {
+        "body": null,
+        "query": [],
+        "path": {}
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfAuthenticatedResponse",
+        "errorEnvelopeRef": "#/envelopes/error",
+        "headers": [
+          "Set-Cookie",
+          "Retry-After"
+        ],
+        "fixtures": [
+          "fixtures/web2-v1/auth-token-response.json"
+        ]
+      },
+      "journal": {
+        "type": "session-lifecycle"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Auth/AuthController.cs#Refresh",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1auth~1refresh/post"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/catalog/customers",
+      "order": 0,
+      "desktopApiRequired": true,
+      "gate": "DesktopApiEnabled",
+      "admission": "active-bearer",
+      "permission": {
+        "type": "fixed",
+        "key": "Catalog.Customers.Write",
+        "sources": [
+          "src/MyDmsVn.Server.Application/Catalog/OtherCatalogRequests.cs#CreateCustomerCommand",
+          "src/MyDmsVn.Server.Application/Catalog/CatalogPermissionDefinitions.cs#CatalogPermissionKeys"
+        ]
+      },
+      "headers": {
+        "required": {
+          "Origin": "exact configured public HTTPS origin",
+          "Authorization": "Bearer <active access token>",
+          "Content-Type": "application/json with optional UTF-8 charset"
+        },
+        "optional": {
+          "Sec-Fetch-Site": "same-origin"
+        },
+        "forbidden": [
+          "Content-Encoding"
+        ]
+      },
+      "request": {
+        "body": {
+          "mediaType": "application/json",
+          "charset": "utf-8",
+          "required": true,
+          "schema": "openapi/v1-native.json#/components/schemas/CustomerSaveBody",
+          "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/CatalogCrudRequestDtos.cs#CatalogCrudRequestReader",
+          "formatterSource": "src/MyDmsVn.Server.AspNetCoreHost/Http/Binding/V1ValidatedRequestSource.cs#V1MutationRequestFormatter"
+        },
+        "query": [],
+        "path": {},
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/CatalogCrudQueryDtos.cs#V1CatalogRouteAttribute"
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfCustomerDto",
+        "errorEnvelopeRef": "#/envelopes/error"
+      },
+      "journal": {
+        "type": "unjournalled-business-write",
+        "recovery": "fenced-readback-only"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/CustomersController.cs#Create",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1catalog~1customers/post"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/catalog/employees",
+      "order": 0,
+      "desktopApiRequired": true,
+      "gate": "DesktopApiEnabled",
+      "admission": "active-bearer",
+      "permission": {
+        "type": "fixed",
+        "key": "Catalog.Employees.Write",
+        "sources": [
+          "src/MyDmsVn.Server.Application/Catalog/OtherCatalogRequests.cs#CreateEmployeeCommand",
+          "src/MyDmsVn.Server.Application/Catalog/CatalogPermissionDefinitions.cs#CatalogPermissionKeys"
+        ]
+      },
+      "headers": {
+        "required": {
+          "Origin": "exact configured public HTTPS origin",
+          "Authorization": "Bearer <active access token>",
+          "Content-Type": "application/json with optional UTF-8 charset"
+        },
+        "optional": {
+          "Sec-Fetch-Site": "same-origin"
+        },
+        "forbidden": [
+          "Content-Encoding"
+        ]
+      },
+      "request": {
+        "body": {
+          "mediaType": "application/json",
+          "charset": "utf-8",
+          "required": true,
+          "schema": "openapi/v1-native.json#/components/schemas/EmployeeSaveBody",
+          "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/CatalogCrudRequestDtos.cs#CatalogCrudRequestReader",
+          "formatterSource": "src/MyDmsVn.Server.AspNetCoreHost/Http/Binding/V1ValidatedRequestSource.cs#V1MutationRequestFormatter"
+        },
+        "query": [],
+        "path": {},
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/CatalogCrudQueryDtos.cs#V1CatalogRouteAttribute"
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfEmployeeDto",
+        "errorEnvelopeRef": "#/envelopes/error"
+      },
+      "journal": {
+        "type": "unjournalled-business-write",
+        "recovery": "fenced-readback-only"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/EmployeesController.cs#Create",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1catalog~1employees/post"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/catalog/products",
+      "order": 0,
+      "desktopApiRequired": true,
+      "gate": "DesktopApiEnabled",
+      "admission": "active-bearer",
+      "permission": {
+        "type": "fixed",
+        "key": "Catalog.Products.Write",
+        "sources": [
+          "src/MyDmsVn.Server.Application/Catalog/ProductFeatures.cs#CreateProductCommand",
+          "src/MyDmsVn.Server.Application/Catalog/CatalogPermissionDefinitions.cs#CatalogPermissionKeys"
+        ]
+      },
+      "headers": {
+        "required": {
+          "Origin": "exact configured public HTTPS origin",
+          "Authorization": "Bearer <active access token>",
+          "Content-Type": "application/json with optional UTF-8 charset"
+        },
+        "optional": {
+          "Sec-Fetch-Site": "same-origin"
+        },
+        "forbidden": [
+          "Content-Encoding"
+        ]
+      },
+      "request": {
+        "body": {
+          "mediaType": "application/json",
+          "charset": "utf-8",
+          "required": true,
+          "schema": "openapi/v1-native.json#/components/schemas/ProductSaveBody",
+          "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/CatalogCrudRequestDtos.cs#CatalogCrudRequestReader",
+          "formatterSource": "src/MyDmsVn.Server.AspNetCoreHost/Http/Binding/V1ValidatedRequestSource.cs#V1MutationRequestFormatter"
+        },
+        "query": [],
+        "path": {},
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/CatalogCrudQueryDtos.cs#V1CatalogRouteAttribute"
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfProductDto",
+        "errorEnvelopeRef": "#/envelopes/error"
+      },
+      "journal": {
+        "type": "unjournalled-business-write",
+        "recovery": "fenced-readback-only"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/ProductsController.cs#Create",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1catalog~1products/post"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/catalog/warehouses",
+      "order": 0,
+      "desktopApiRequired": true,
+      "gate": "DesktopApiEnabled",
+      "admission": "active-bearer",
+      "permission": {
+        "type": "fixed",
+        "key": "Catalog.Warehouses.Write",
+        "sources": [
+          "src/MyDmsVn.Server.Application/Catalog/OtherCatalogRequests.cs#CreateWarehouseCommand",
+          "src/MyDmsVn.Server.Application/Catalog/CatalogPermissionDefinitions.cs#CatalogPermissionKeys"
+        ]
+      },
+      "headers": {
+        "required": {
+          "Origin": "exact configured public HTTPS origin",
+          "Authorization": "Bearer <active access token>",
+          "Content-Type": "application/json with optional UTF-8 charset"
+        },
+        "optional": {
+          "Sec-Fetch-Site": "same-origin"
+        },
+        "forbidden": [
+          "Content-Encoding"
+        ]
+      },
+      "request": {
+        "body": {
+          "mediaType": "application/json",
+          "charset": "utf-8",
+          "required": true,
+          "schema": "openapi/v1-native.json#/components/schemas/WarehouseSaveBody",
+          "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/CatalogCrudRequestDtos.cs#CatalogCrudRequestReader",
+          "formatterSource": "src/MyDmsVn.Server.AspNetCoreHost/Http/Binding/V1ValidatedRequestSource.cs#V1MutationRequestFormatter"
+        },
+        "query": [],
+        "path": {},
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/CatalogCrudQueryDtos.cs#V1CatalogRouteAttribute"
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfWarehouseDto",
+        "errorEnvelopeRef": "#/envelopes/error"
+      },
+      "journal": {
+        "type": "unjournalled-business-write",
+        "recovery": "fenced-readback-only"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/WarehousesController.cs#Create",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1catalog~1warehouses/post"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/goods-receipts",
+      "order": 0,
+      "desktopApiRequired": false,
+      "gate": null,
+      "admission": "active-bearer",
+      "permission": {
+        "type": "fixed",
+        "key": "Inventory.GoodsReceipts.Write",
+        "sources": [
+          "src/MyDmsVn.Server.Application/Inventory/GoodsReceiptFeatures.cs#CreateGoodsReceiptDraftCommand",
+          "src/MyDmsVn.Server.Application/Inventory/InventoryPermissionDefinitions.cs#InventoryPermissionKeys"
+        ]
+      },
+      "headers": {
+        "required": {
+          "Origin": "exact configured public HTTPS origin",
+          "Authorization": "Bearer <active access token>",
+          "Content-Type": "application/json with optional UTF-8 charset"
+        },
+        "optional": {
+          "Sec-Fetch-Site": "same-origin"
+        },
+        "forbidden": [
+          "Content-Encoding"
+        ],
+        "conditional": [
+          {
+            "when": "Web4Enabled",
+            "required": {
+              "Idempotency-Key": "canonical-lowercase-uuid-v4",
+              "X-MyDmsVn-Deployment-Epoch": "canonical-nonempty-lowercase-uuid"
+            }
+          },
+          {
+            "when": "!Web4Enabled",
+            "forbidden": [
+              "Idempotency-Key",
+              "X-MyDmsVn-Deployment-Epoch",
+              "X-MyDmsVn-Operation-Fingerprint"
+            ]
+          }
+        ]
+      },
+      "request": {
+        "body": {
+          "mediaType": "application/json",
+          "charset": "utf-8",
+          "required": true,
+          "schema": "openapi/v1-native.json#/components/schemas/ReceiptCreateRequest",
+          "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Receipts/ReceiptRequestDtos.cs#ReceiptRequestReader",
+          "formatterSource": "src/MyDmsVn.Server.AspNetCoreHost/Http/Binding/V1ValidatedRequestSource.cs#V1MutationRequestFormatter"
+        },
+        "query": [],
+        "path": {},
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Http/Binding/V1ValidatedRequestSource.cs#V1WriteMutationAttribute",
+        "fixtures": [
+          "fixtures/web3-v1/receipt-create-request.json"
+        ]
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfReceiptDetailResponse",
+        "errorEnvelopeRef": "#/envelopes/error",
+        "fixtures": [
+          "fixtures/web3-v1/receipt-create-response.json"
+        ]
+      },
+      "journal": {
+        "type": "document-write",
+        "operationKind": "Receipt.Create",
+        "legacy-web11": "unjournalled",
+        "web4": "web4-v1",
+        "web5": "web4-v1",
+        "web6": "web4-v1; optional eligibility reads use the same identity",
+        "source": "src/MyDmsVn.Server.AspNetCoreHost/Http/Operations/V1OperationCanonicalizer.cs#Describe",
+        "intentFixture": "fixtures/web4-v1/receipt-create-intent.json"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Receipts/GoodsReceiptsController.cs#Create",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1goods-receipts/post"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/goods-receipts/{receiptId}/post",
+      "order": 0,
+      "desktopApiRequired": false,
+      "gate": null,
+      "admission": "active-bearer",
+      "permission": {
+        "type": "fixed",
+        "key": "Inventory.GoodsReceipts.Post",
+        "sources": [
+          "src/MyDmsVn.Server.Application/Inventory/GoodsReceiptFeatures.cs#PostGoodsReceiptCommand",
+          "src/MyDmsVn.Server.Application/Inventory/InventoryPermissionDefinitions.cs#InventoryPermissionKeys"
+        ]
+      },
+      "headers": {
+        "required": {
+          "Origin": "exact configured public HTTPS origin",
+          "Authorization": "Bearer <active access token>",
+          "Content-Type": "application/json with optional UTF-8 charset"
+        },
+        "optional": {
+          "Sec-Fetch-Site": "same-origin"
+        },
+        "forbidden": [
+          "Content-Encoding"
+        ],
+        "conditional": [
+          {
+            "when": "Web4Enabled",
+            "required": {
+              "Idempotency-Key": "canonical-lowercase-uuid-v4",
+              "X-MyDmsVn-Deployment-Epoch": "canonical-nonempty-lowercase-uuid"
+            }
+          },
+          {
+            "when": "!Web4Enabled",
+            "forbidden": [
+              "Idempotency-Key",
+              "X-MyDmsVn-Deployment-Epoch",
+              "X-MyDmsVn-Operation-Fingerprint"
+            ]
+          }
+        ]
+      },
+      "request": {
+        "body": {
+          "mediaType": "application/json",
+          "charset": "utf-8",
+          "required": true,
+          "schema": "openapi/v1-native.json#/components/schemas/ReceiptPostRequest",
+          "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Receipts/ReceiptRequestDtos.cs#ReceiptRequestReader",
+          "formatterSource": "src/MyDmsVn.Server.AspNetCoreHost/Http/Binding/V1ValidatedRequestSource.cs#V1MutationRequestFormatter"
+        },
+        "query": [],
+        "path": {
+          "receiptId": "canonical-positive-int64"
+        },
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Http/Binding/V1ValidatedRequestSource.cs#V1WriteMutationAttribute",
+        "fixtures": [
+          "fixtures/web3-v1/receipt-post-request.json"
+        ]
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfReceiptPostResponse",
+        "errorEnvelopeRef": "#/envelopes/error",
+        "fixtures": [
+          "fixtures/web3-v1/receipt-post-response.json"
+        ]
+      },
+      "journal": {
+        "type": "document-write",
+        "operationKind": "Receipt.Post",
+        "legacy-web11": "unjournalled",
+        "web4": "web4-v1",
+        "web5": "web4-v1",
+        "web6": "web4-v1; optional eligibility reads use the same identity",
+        "source": "src/MyDmsVn.Server.AspNetCoreHost/Http/Operations/V1OperationCanonicalizer.cs#Describe",
+        "intentFixture": "fixtures/web4-v1/receipt-post-intent.json"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Receipts/GoodsReceiptsController.cs#Post",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1goods-receipts~1{receiptId}~1post/post"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/sales-receipts",
+      "order": 0,
+      "desktopApiRequired": false,
+      "gate": null,
+      "admission": "active-bearer",
+      "permission": {
+        "type": "fixed",
+        "key": "Sales.Receipts.Write",
+        "sources": [
+          "src/MyDmsVn.Server.Application/Sales/SalesReceiptFeatures.cs#CreateSalesReceiptDraftCommand",
+          "src/MyDmsVn.Server.Application/Sales/SalesPermissionDefinitions.cs#SalesPermissionKeys"
+        ]
+      },
+      "headers": {
+        "required": {
+          "Origin": "exact configured public HTTPS origin",
+          "Authorization": "Bearer <active access token>",
+          "Content-Type": "application/json with optional UTF-8 charset"
+        },
+        "optional": {
+          "Sec-Fetch-Site": "same-origin"
+        },
+        "forbidden": [
+          "Content-Encoding"
+        ],
+        "conditional": [
+          {
+            "when": "Web4Enabled",
+            "required": {
+              "Idempotency-Key": "canonical-lowercase-uuid-v4",
+              "X-MyDmsVn-Deployment-Epoch": "canonical-nonempty-lowercase-uuid"
+            }
+          },
+          {
+            "when": "!Web4Enabled",
+            "forbidden": [
+              "Idempotency-Key",
+              "X-MyDmsVn-Deployment-Epoch",
+              "X-MyDmsVn-Operation-Fingerprint"
+            ]
+          }
+        ]
+      },
+      "request": {
+        "body": {
+          "mediaType": "application/json",
+          "charset": "utf-8",
+          "required": true,
+          "schema": "openapi/v1-native.json#/components/schemas/SalesCreateRequest",
+          "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Sales/SalesRequestDtos.cs#SalesRequestReader",
+          "formatterSource": "src/MyDmsVn.Server.AspNetCoreHost/Http/Binding/V1ValidatedRequestSource.cs#V1MutationRequestFormatter"
+        },
+        "query": [],
+        "path": {},
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Http/Binding/V1ValidatedRequestSource.cs#V1WriteMutationAttribute",
+        "fixtures": [
+          "fixtures/web2-v1/sales-create-request.json"
+        ]
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfSalesDetailResponse",
+        "errorEnvelopeRef": "#/envelopes/error",
+        "fixtures": [
+          "fixtures/web2-v1/sales-create-response.json"
+        ]
+      },
+      "journal": {
+        "type": "document-write",
+        "operationKind": "Sales.Create",
+        "legacy-web11": "unjournalled",
+        "web4": "web4-v1",
+        "web5": "web4-v1",
+        "web6": "web4-v1; optional eligibility reads use the same identity",
+        "source": "src/MyDmsVn.Server.AspNetCoreHost/Http/Operations/V1OperationCanonicalizer.cs#Describe",
+        "intentFixture": "fixtures/web4-v1/sales-create-intent.json"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Sales/SalesReceiptsController.cs#Create",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1sales-receipts/post"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/sales-receipts/{saleId}/post",
+      "order": 0,
+      "desktopApiRequired": false,
+      "gate": null,
+      "admission": "active-bearer",
+      "permission": {
+        "type": "fixed",
+        "key": "Sales.Receipts.Post",
+        "sources": [
+          "src/MyDmsVn.Server.Application/Sales/PostSalesReceipt.cs#PostSalesReceiptCommand",
+          "src/MyDmsVn.Server.Application/Sales/SalesPermissionDefinitions.cs#SalesPermissionKeys"
+        ]
+      },
+      "headers": {
+        "required": {
+          "Origin": "exact configured public HTTPS origin",
+          "Authorization": "Bearer <active access token>",
+          "Content-Type": "application/json with optional UTF-8 charset"
+        },
+        "optional": {
+          "Sec-Fetch-Site": "same-origin"
+        },
+        "forbidden": [
+          "Content-Encoding"
+        ],
+        "conditional": [
+          {
+            "when": "Web4Enabled",
+            "required": {
+              "Idempotency-Key": "canonical-lowercase-uuid-v4",
+              "X-MyDmsVn-Deployment-Epoch": "canonical-nonempty-lowercase-uuid"
+            }
+          },
+          {
+            "when": "!Web4Enabled",
+            "forbidden": [
+              "Idempotency-Key",
+              "X-MyDmsVn-Deployment-Epoch",
+              "X-MyDmsVn-Operation-Fingerprint"
+            ]
+          }
+        ]
+      },
+      "request": {
+        "body": {
+          "mediaType": "application/json",
+          "charset": "utf-8",
+          "required": true,
+          "schema": "openapi/v1-native.json#/components/schemas/SalesPostRequest",
+          "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Sales/SalesRequestDtos.cs#SalesRequestReader",
+          "formatterSource": "src/MyDmsVn.Server.AspNetCoreHost/Http/Binding/V1ValidatedRequestSource.cs#V1MutationRequestFormatter"
+        },
+        "query": [],
+        "path": {
+          "saleId": "canonical-positive-int64"
+        },
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Http/Binding/V1ValidatedRequestSource.cs#V1WriteMutationAttribute",
+        "fixtures": [
+          "fixtures/web2-v1/sales-post-request.json"
+        ]
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfSalesPostResponse",
+        "errorEnvelopeRef": "#/envelopes/error",
+        "fixtures": [
+          "fixtures/web2-v1/sales-post-response.json"
+        ]
+      },
+      "journal": {
+        "type": "document-write",
+        "operationKind": "Sales.Post",
+        "legacy-web11": "unjournalled",
+        "web4": "web4-v1",
+        "web5": "web4-v1",
+        "web6": "web4-v1; optional eligibility reads use the same identity",
+        "source": "src/MyDmsVn.Server.AspNetCoreHost/Http/Operations/V1OperationCanonicalizer.cs#Describe",
+        "intentFixture": "fixtures/web4-v1/sales-post-intent.json"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Sales/SalesReceiptsController.cs#Post",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1sales-receipts~1{saleId}~1post/post"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/security/import/apply",
+      "order": 0,
+      "desktopApiRequired": true,
+      "gate": "DesktopApiEnabled",
+      "admission": "active-bearer",
+      "permission": {
+        "type": "by-body-target",
+        "field": "targetType",
+        "keysByValue": {
+          "0": "Security.Users.Manage",
+          "1": "Security.Roles.Manage"
+        },
+        "sources": [
+          "src/MyDmsVn.Server.Application/Security/PermissionAssignmentImport.cs#ApplyPermissionAssignmentImportCommand",
+          "src/MyDmsVn.Server.Application/Security/PermissionRegistryComposition.cs#SecurityPermissionKeys"
+        ]
+      },
+      "headers": {
+        "required": {
+          "Origin": "exact configured public HTTPS origin",
+          "Authorization": "Bearer <active access token>",
+          "Content-Type": "application/json with optional UTF-8 charset"
+        },
+        "optional": {
+          "Sec-Fetch-Site": "same-origin"
+        },
+        "forbidden": [
+          "Content-Encoding"
+        ]
+      },
+      "request": {
+        "body": {
+          "mediaType": "application/json",
+          "charset": "utf-8",
+          "required": true,
+          "schema": "openapi/v1-native.json#/components/schemas/PermissionImportApplyBody",
+          "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Security/SecurityRequestDtos.cs#SecurityRequestReader",
+          "formatterSource": "src/MyDmsVn.Server.AspNetCoreHost/Http/Binding/V1ValidatedRequestSource.cs#V1MutationRequestFormatter"
+        },
+        "query": [],
+        "path": {},
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Security/SecurityQueryDtos.cs#V1SecurityNoQueryAttribute"
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfPermissionAssignmentImportResultDto",
+        "errorEnvelopeRef": "#/envelopes/error"
+      },
+      "journal": {
+        "type": "unjournalled-business-write",
+        "recovery": "fenced-readback-only"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Security/SecurityController.cs#ApplyImport",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1security~1import~1apply/post"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/security/import/preview",
+      "order": 0,
+      "desktopApiRequired": true,
+      "gate": "DesktopApiEnabled",
+      "admission": "active-bearer",
+      "permission": {
+        "type": "by-body-target",
+        "field": "targetType",
+        "keysByValue": {
+          "0": "Security.Users.Manage",
+          "1": "Security.Roles.Manage"
+        },
+        "sources": [
+          "src/MyDmsVn.Server.Application/Security/PermissionAssignmentImport.cs#PreviewPermissionAssignmentImportQuery",
+          "src/MyDmsVn.Server.Application/Security/PermissionRegistryComposition.cs#SecurityPermissionKeys"
+        ]
+      },
+      "headers": {
+        "required": {
+          "Origin": "exact configured public HTTPS origin",
+          "Authorization": "Bearer <active access token>",
+          "Content-Type": "application/json with optional UTF-8 charset"
+        },
+        "optional": {
+          "Sec-Fetch-Site": "same-origin"
+        },
+        "forbidden": [
+          "Content-Encoding"
+        ]
+      },
+      "request": {
+        "body": {
+          "mediaType": "application/json",
+          "charset": "utf-8",
+          "required": true,
+          "schema": "openapi/v1-native.json#/components/schemas/PermissionImportPreviewBody",
+          "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Security/SecurityRequestDtos.cs#SecurityRequestReader",
+          "formatterSource": "src/MyDmsVn.Server.AspNetCoreHost/Http/Binding/V1ValidatedRequestSource.cs#V1MutationRequestFormatter"
+        },
+        "query": [],
+        "path": {},
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Security/SecurityQueryDtos.cs#V1SecurityNoQueryAttribute"
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfPermissionAssignmentImportPreviewDto",
+        "errorEnvelopeRef": "#/envelopes/error"
+      },
+      "journal": {
+        "type": "read-only-preview"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Security/SecurityController.cs#PreviewImport",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1security~1import~1preview/post"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/security/mutations",
+      "order": 0,
+      "desktopApiRequired": true,
+      "gate": "DesktopApiEnabled",
+      "admission": "active-bearer",
+      "permission": {
+        "type": "by-body-target",
+        "field": "target",
+        "keysByValue": {
+          "0": "Security.Users.Manage",
+          "1": "Security.Roles.Manage"
+        },
+        "sources": [
+          "src/MyDmsVn.Server.Application/Security/SecurityAdministration.cs#MutateSecurityAdministrationCommand",
+          "src/MyDmsVn.Server.Application/Security/PermissionRegistryComposition.cs#SecurityPermissionKeys"
+        ]
+      },
+      "headers": {
+        "required": {
+          "Origin": "exact configured public HTTPS origin",
+          "Authorization": "Bearer <active access token>",
+          "Content-Type": "application/json with optional UTF-8 charset"
+        },
+        "optional": {
+          "Sec-Fetch-Site": "same-origin"
+        },
+        "forbidden": [
+          "Content-Encoding"
+        ]
+      },
+      "request": {
+        "body": {
+          "mediaType": "application/json",
+          "charset": "utf-8",
+          "required": true,
+          "schema": "openapi/v1-native.json#/components/schemas/SecurityMutationBody",
+          "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Security/SecurityRequestDtos.cs#SecurityRequestReader",
+          "formatterSource": "src/MyDmsVn.Server.AspNetCoreHost/Http/Binding/V1ValidatedRequestSource.cs#V1MutationRequestFormatter"
+        },
+        "query": [],
+        "path": {},
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Security/SecurityQueryDtos.cs#V1SecurityNoQueryAttribute"
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfSecurityAdministrationResultDto",
+        "errorEnvelopeRef": "#/envelopes/error"
+      },
+      "journal": {
+        "type": "unjournalled-business-write",
+        "recovery": "fenced-readback-only"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Security/SecurityController.cs#Mutate",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1security~1mutations/post"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/catalog/customers/{id:int}",
+      "order": 0,
+      "desktopApiRequired": true,
+      "gate": "DesktopApiEnabled",
+      "admission": "active-bearer",
+      "permission": {
+        "type": "fixed",
+        "key": "Catalog.Customers.Write",
+        "sources": [
+          "src/MyDmsVn.Server.Application/Catalog/OtherCatalogFeatureRequests.cs#UpdateCustomerCommand",
+          "src/MyDmsVn.Server.Application/Catalog/CatalogPermissionDefinitions.cs#CatalogPermissionKeys"
+        ]
+      },
+      "headers": {
+        "required": {
+          "Origin": "exact configured public HTTPS origin",
+          "Authorization": "Bearer <active access token>",
+          "Content-Type": "application/json with optional UTF-8 charset"
+        },
+        "optional": {
+          "Sec-Fetch-Site": "same-origin"
+        },
+        "forbidden": [
+          "Content-Encoding"
+        ]
+      },
+      "request": {
+        "body": {
+          "mediaType": "application/json",
+          "charset": "utf-8",
+          "required": true,
+          "schema": "openapi/v1-native.json#/components/schemas/CustomerSaveBody",
+          "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/CatalogCrudRequestDtos.cs#CatalogCrudRequestReader",
+          "formatterSource": "src/MyDmsVn.Server.AspNetCoreHost/Http/Binding/V1ValidatedRequestSource.cs#V1MutationRequestFormatter"
+        },
+        "query": [],
+        "path": {
+          "id": "canonical-positive-int32"
+        },
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/CatalogCrudQueryDtos.cs#V1CatalogRouteAttribute"
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfCustomerDto",
+        "errorEnvelopeRef": "#/envelopes/error"
+      },
+      "journal": {
+        "type": "unjournalled-business-write",
+        "recovery": "fenced-readback-only"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/CustomersController.cs#Update",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1catalog~1customers~1{id}/put"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/catalog/customers/{id:int}/active",
+      "order": 0,
+      "desktopApiRequired": true,
+      "gate": "DesktopApiEnabled",
+      "admission": "active-bearer",
+      "permission": {
+        "type": "fixed",
+        "key": "Catalog.Customers.Write",
+        "sources": [
+          "src/MyDmsVn.Server.Application/Catalog/OtherCatalogFeatureRequests.cs#SetCustomerActiveCommand",
+          "src/MyDmsVn.Server.Application/Catalog/CatalogPermissionDefinitions.cs#CatalogPermissionKeys"
+        ]
+      },
+      "headers": {
+        "required": {
+          "Origin": "exact configured public HTTPS origin",
+          "Authorization": "Bearer <active access token>",
+          "Content-Type": "application/json with optional UTF-8 charset"
+        },
+        "optional": {
+          "Sec-Fetch-Site": "same-origin"
+        },
+        "forbidden": [
+          "Content-Encoding"
+        ]
+      },
+      "request": {
+        "body": {
+          "mediaType": "application/json",
+          "charset": "utf-8",
+          "required": true,
+          "schema": "openapi/v1-native.json#/components/schemas/CatalogActiveBody",
+          "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/CatalogCrudRequestDtos.cs#CatalogCrudRequestReader",
+          "formatterSource": "src/MyDmsVn.Server.AspNetCoreHost/Http/Binding/V1ValidatedRequestSource.cs#V1MutationRequestFormatter"
+        },
+        "query": [],
+        "path": {
+          "id": "canonical-positive-int32"
+        },
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/CatalogCrudQueryDtos.cs#V1CatalogRouteAttribute"
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfUnitResponse",
+        "errorEnvelopeRef": "#/envelopes/error"
+      },
+      "journal": {
+        "type": "unjournalled-business-write",
+        "recovery": "fenced-readback-only"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/CustomersController.cs#SetActive",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1catalog~1customers~1{id}~1active/put"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/catalog/employees/{id:int}",
+      "order": 0,
+      "desktopApiRequired": true,
+      "gate": "DesktopApiEnabled",
+      "admission": "active-bearer",
+      "permission": {
+        "type": "fixed",
+        "key": "Catalog.Employees.Write",
+        "sources": [
+          "src/MyDmsVn.Server.Application/Catalog/OtherCatalogFeatureRequests.cs#UpdateEmployeeCommand",
+          "src/MyDmsVn.Server.Application/Catalog/CatalogPermissionDefinitions.cs#CatalogPermissionKeys"
+        ]
+      },
+      "headers": {
+        "required": {
+          "Origin": "exact configured public HTTPS origin",
+          "Authorization": "Bearer <active access token>",
+          "Content-Type": "application/json with optional UTF-8 charset"
+        },
+        "optional": {
+          "Sec-Fetch-Site": "same-origin"
+        },
+        "forbidden": [
+          "Content-Encoding"
+        ]
+      },
+      "request": {
+        "body": {
+          "mediaType": "application/json",
+          "charset": "utf-8",
+          "required": true,
+          "schema": "openapi/v1-native.json#/components/schemas/EmployeeSaveBody",
+          "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/CatalogCrudRequestDtos.cs#CatalogCrudRequestReader",
+          "formatterSource": "src/MyDmsVn.Server.AspNetCoreHost/Http/Binding/V1ValidatedRequestSource.cs#V1MutationRequestFormatter"
+        },
+        "query": [],
+        "path": {
+          "id": "canonical-positive-int32"
+        },
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/CatalogCrudQueryDtos.cs#V1CatalogRouteAttribute"
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfEmployeeDto",
+        "errorEnvelopeRef": "#/envelopes/error"
+      },
+      "journal": {
+        "type": "unjournalled-business-write",
+        "recovery": "fenced-readback-only"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/EmployeesController.cs#Update",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1catalog~1employees~1{id}/put"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/catalog/employees/{id:int}/active",
+      "order": 0,
+      "desktopApiRequired": true,
+      "gate": "DesktopApiEnabled",
+      "admission": "active-bearer",
+      "permission": {
+        "type": "fixed",
+        "key": "Catalog.Employees.Write",
+        "sources": [
+          "src/MyDmsVn.Server.Application/Catalog/OtherCatalogFeatureRequests.cs#SetEmployeeActiveCommand",
+          "src/MyDmsVn.Server.Application/Catalog/CatalogPermissionDefinitions.cs#CatalogPermissionKeys"
+        ]
+      },
+      "headers": {
+        "required": {
+          "Origin": "exact configured public HTTPS origin",
+          "Authorization": "Bearer <active access token>",
+          "Content-Type": "application/json with optional UTF-8 charset"
+        },
+        "optional": {
+          "Sec-Fetch-Site": "same-origin"
+        },
+        "forbidden": [
+          "Content-Encoding"
+        ]
+      },
+      "request": {
+        "body": {
+          "mediaType": "application/json",
+          "charset": "utf-8",
+          "required": true,
+          "schema": "openapi/v1-native.json#/components/schemas/CatalogActiveBody",
+          "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/CatalogCrudRequestDtos.cs#CatalogCrudRequestReader",
+          "formatterSource": "src/MyDmsVn.Server.AspNetCoreHost/Http/Binding/V1ValidatedRequestSource.cs#V1MutationRequestFormatter"
+        },
+        "query": [],
+        "path": {
+          "id": "canonical-positive-int32"
+        },
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/CatalogCrudQueryDtos.cs#V1CatalogRouteAttribute"
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfUnitResponse",
+        "errorEnvelopeRef": "#/envelopes/error"
+      },
+      "journal": {
+        "type": "unjournalled-business-write",
+        "recovery": "fenced-readback-only"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/EmployeesController.cs#SetActive",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1catalog~1employees~1{id}~1active/put"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/catalog/products/{id:int}",
+      "order": 0,
+      "desktopApiRequired": true,
+      "gate": "DesktopApiEnabled",
+      "admission": "active-bearer",
+      "permission": {
+        "type": "fixed",
+        "key": "Catalog.Products.Write",
+        "sources": [
+          "src/MyDmsVn.Server.Application/Catalog/ProductFeatures.cs#UpdateProductCommand",
+          "src/MyDmsVn.Server.Application/Catalog/CatalogPermissionDefinitions.cs#CatalogPermissionKeys"
+        ]
+      },
+      "headers": {
+        "required": {
+          "Origin": "exact configured public HTTPS origin",
+          "Authorization": "Bearer <active access token>",
+          "Content-Type": "application/json with optional UTF-8 charset"
+        },
+        "optional": {
+          "Sec-Fetch-Site": "same-origin"
+        },
+        "forbidden": [
+          "Content-Encoding"
+        ]
+      },
+      "request": {
+        "body": {
+          "mediaType": "application/json",
+          "charset": "utf-8",
+          "required": true,
+          "schema": "openapi/v1-native.json#/components/schemas/ProductSaveBody",
+          "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/CatalogCrudRequestDtos.cs#CatalogCrudRequestReader",
+          "formatterSource": "src/MyDmsVn.Server.AspNetCoreHost/Http/Binding/V1ValidatedRequestSource.cs#V1MutationRequestFormatter"
+        },
+        "query": [],
+        "path": {
+          "id": "canonical-positive-int32"
+        },
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/CatalogCrudQueryDtos.cs#V1CatalogRouteAttribute"
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfProductDto",
+        "errorEnvelopeRef": "#/envelopes/error"
+      },
+      "journal": {
+        "type": "unjournalled-business-write",
+        "recovery": "fenced-readback-only"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/ProductsController.cs#Update",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1catalog~1products~1{id}/put"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/catalog/products/{id:int}/active",
+      "order": 0,
+      "desktopApiRequired": true,
+      "gate": "DesktopApiEnabled",
+      "admission": "active-bearer",
+      "permission": {
+        "type": "fixed",
+        "key": "Catalog.Products.Write",
+        "sources": [
+          "src/MyDmsVn.Server.Application/Catalog/ProductFeatures.cs#SetProductActiveCommand",
+          "src/MyDmsVn.Server.Application/Catalog/CatalogPermissionDefinitions.cs#CatalogPermissionKeys"
+        ]
+      },
+      "headers": {
+        "required": {
+          "Origin": "exact configured public HTTPS origin",
+          "Authorization": "Bearer <active access token>",
+          "Content-Type": "application/json with optional UTF-8 charset"
+        },
+        "optional": {
+          "Sec-Fetch-Site": "same-origin"
+        },
+        "forbidden": [
+          "Content-Encoding"
+        ]
+      },
+      "request": {
+        "body": {
+          "mediaType": "application/json",
+          "charset": "utf-8",
+          "required": true,
+          "schema": "openapi/v1-native.json#/components/schemas/CatalogActiveBody",
+          "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/CatalogCrudRequestDtos.cs#CatalogCrudRequestReader",
+          "formatterSource": "src/MyDmsVn.Server.AspNetCoreHost/Http/Binding/V1ValidatedRequestSource.cs#V1MutationRequestFormatter"
+        },
+        "query": [],
+        "path": {
+          "id": "canonical-positive-int32"
+        },
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/CatalogCrudQueryDtos.cs#V1CatalogRouteAttribute"
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfUnitResponse",
+        "errorEnvelopeRef": "#/envelopes/error"
+      },
+      "journal": {
+        "type": "unjournalled-business-write",
+        "recovery": "fenced-readback-only"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/ProductsController.cs#SetActive",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1catalog~1products~1{id}~1active/put"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/catalog/warehouses/{id:int}",
+      "order": 0,
+      "desktopApiRequired": true,
+      "gate": "DesktopApiEnabled",
+      "admission": "active-bearer",
+      "permission": {
+        "type": "fixed",
+        "key": "Catalog.Warehouses.Write",
+        "sources": [
+          "src/MyDmsVn.Server.Application/Catalog/OtherCatalogFeatureRequests.cs#UpdateWarehouseCommand",
+          "src/MyDmsVn.Server.Application/Catalog/CatalogPermissionDefinitions.cs#CatalogPermissionKeys"
+        ]
+      },
+      "headers": {
+        "required": {
+          "Origin": "exact configured public HTTPS origin",
+          "Authorization": "Bearer <active access token>",
+          "Content-Type": "application/json with optional UTF-8 charset"
+        },
+        "optional": {
+          "Sec-Fetch-Site": "same-origin"
+        },
+        "forbidden": [
+          "Content-Encoding"
+        ]
+      },
+      "request": {
+        "body": {
+          "mediaType": "application/json",
+          "charset": "utf-8",
+          "required": true,
+          "schema": "openapi/v1-native.json#/components/schemas/WarehouseSaveBody",
+          "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/CatalogCrudRequestDtos.cs#CatalogCrudRequestReader",
+          "formatterSource": "src/MyDmsVn.Server.AspNetCoreHost/Http/Binding/V1ValidatedRequestSource.cs#V1MutationRequestFormatter"
+        },
+        "query": [],
+        "path": {
+          "id": "canonical-positive-int32"
+        },
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/CatalogCrudQueryDtos.cs#V1CatalogRouteAttribute"
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfWarehouseDto",
+        "errorEnvelopeRef": "#/envelopes/error"
+      },
+      "journal": {
+        "type": "unjournalled-business-write",
+        "recovery": "fenced-readback-only"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/WarehousesController.cs#Update",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1catalog~1warehouses~1{id}/put"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/catalog/warehouses/{id:int}/active",
+      "order": 0,
+      "desktopApiRequired": true,
+      "gate": "DesktopApiEnabled",
+      "admission": "active-bearer",
+      "permission": {
+        "type": "fixed",
+        "key": "Catalog.Warehouses.Write",
+        "sources": [
+          "src/MyDmsVn.Server.Application/Catalog/OtherCatalogFeatureRequests.cs#SetWarehouseActiveCommand",
+          "src/MyDmsVn.Server.Application/Catalog/CatalogPermissionDefinitions.cs#CatalogPermissionKeys"
+        ]
+      },
+      "headers": {
+        "required": {
+          "Origin": "exact configured public HTTPS origin",
+          "Authorization": "Bearer <active access token>",
+          "Content-Type": "application/json with optional UTF-8 charset"
+        },
+        "optional": {
+          "Sec-Fetch-Site": "same-origin"
+        },
+        "forbidden": [
+          "Content-Encoding"
+        ]
+      },
+      "request": {
+        "body": {
+          "mediaType": "application/json",
+          "charset": "utf-8",
+          "required": true,
+          "schema": "openapi/v1-native.json#/components/schemas/CatalogActiveBody",
+          "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/CatalogCrudRequestDtos.cs#CatalogCrudRequestReader",
+          "formatterSource": "src/MyDmsVn.Server.AspNetCoreHost/Http/Binding/V1ValidatedRequestSource.cs#V1MutationRequestFormatter"
+        },
+        "query": [],
+        "path": {
+          "id": "canonical-positive-int32"
+        },
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/CatalogCrudQueryDtos.cs#V1CatalogRouteAttribute"
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfUnitResponse",
+        "errorEnvelopeRef": "#/envelopes/error"
+      },
+      "journal": {
+        "type": "unjournalled-business-write",
+        "recovery": "fenced-readback-only"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Catalog/WarehousesController.cs#SetActive",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1catalog~1warehouses~1{id}~1active/put"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/goods-receipts/{receiptId}/draft",
+      "order": 0,
+      "desktopApiRequired": false,
+      "gate": null,
+      "admission": "active-bearer",
+      "permission": {
+        "type": "fixed",
+        "key": "Inventory.GoodsReceipts.Write",
+        "sources": [
+          "src/MyDmsVn.Server.Application/Inventory/GoodsReceiptFeatures.cs#UpdateGoodsReceiptDraftCommand",
+          "src/MyDmsVn.Server.Application/Inventory/InventoryPermissionDefinitions.cs#InventoryPermissionKeys"
+        ]
+      },
+      "headers": {
+        "required": {
+          "Origin": "exact configured public HTTPS origin",
+          "Authorization": "Bearer <active access token>",
+          "Content-Type": "application/json with optional UTF-8 charset"
+        },
+        "optional": {
+          "Sec-Fetch-Site": "same-origin"
+        },
+        "forbidden": [
+          "Content-Encoding"
+        ],
+        "conditional": [
+          {
+            "when": "Web4Enabled",
+            "required": {
+              "Idempotency-Key": "canonical-lowercase-uuid-v4",
+              "X-MyDmsVn-Deployment-Epoch": "canonical-nonempty-lowercase-uuid"
+            }
+          },
+          {
+            "when": "!Web4Enabled",
+            "forbidden": [
+              "Idempotency-Key",
+              "X-MyDmsVn-Deployment-Epoch",
+              "X-MyDmsVn-Operation-Fingerprint"
+            ]
+          }
+        ]
+      },
+      "request": {
+        "body": {
+          "mediaType": "application/json",
+          "charset": "utf-8",
+          "required": true,
+          "schema": "openapi/v1-native.json#/components/schemas/ReceiptUpdateRequest",
+          "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Receipts/ReceiptRequestDtos.cs#ReceiptRequestReader",
+          "formatterSource": "src/MyDmsVn.Server.AspNetCoreHost/Http/Binding/V1ValidatedRequestSource.cs#V1MutationRequestFormatter"
+        },
+        "query": [],
+        "path": {
+          "receiptId": "canonical-positive-int64"
+        },
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Http/Binding/V1ValidatedRequestSource.cs#V1WriteMutationAttribute",
+        "fixtures": [
+          "fixtures/web3-v1/receipt-update-request.json"
+        ]
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfReceiptDetailResponse",
+        "errorEnvelopeRef": "#/envelopes/error",
+        "fixtures": [
+          "fixtures/web3-v1/receipt-update-response.json"
+        ]
+      },
+      "journal": {
+        "type": "document-write",
+        "operationKind": "Receipt.Update",
+        "legacy-web11": "unjournalled",
+        "web4": "web4-v1",
+        "web5": "web4-v1",
+        "web6": "web4-v1; optional eligibility reads use the same identity",
+        "source": "src/MyDmsVn.Server.AspNetCoreHost/Http/Operations/V1OperationCanonicalizer.cs#Describe",
+        "intentFixture": "fixtures/web4-v1/receipt-update-intent.json"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Receipts/GoodsReceiptsController.cs#Update",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1goods-receipts~1{receiptId}~1draft/put"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/sales-receipts/{saleId}/draft",
+      "order": 0,
+      "desktopApiRequired": false,
+      "gate": null,
+      "admission": "active-bearer",
+      "permission": {
+        "type": "fixed",
+        "key": "Sales.Receipts.Write",
+        "sources": [
+          "src/MyDmsVn.Server.Application/Sales/SalesReceiptFeatures.cs#UpdateSalesReceiptDraftCommand",
+          "src/MyDmsVn.Server.Application/Sales/SalesPermissionDefinitions.cs#SalesPermissionKeys"
+        ]
+      },
+      "headers": {
+        "required": {
+          "Origin": "exact configured public HTTPS origin",
+          "Authorization": "Bearer <active access token>",
+          "Content-Type": "application/json with optional UTF-8 charset"
+        },
+        "optional": {
+          "Sec-Fetch-Site": "same-origin"
+        },
+        "forbidden": [
+          "Content-Encoding"
+        ],
+        "conditional": [
+          {
+            "when": "Web4Enabled",
+            "required": {
+              "Idempotency-Key": "canonical-lowercase-uuid-v4",
+              "X-MyDmsVn-Deployment-Epoch": "canonical-nonempty-lowercase-uuid"
+            }
+          },
+          {
+            "when": "!Web4Enabled",
+            "forbidden": [
+              "Idempotency-Key",
+              "X-MyDmsVn-Deployment-Epoch",
+              "X-MyDmsVn-Operation-Fingerprint"
+            ]
+          }
+        ]
+      },
+      "request": {
+        "body": {
+          "mediaType": "application/json",
+          "charset": "utf-8",
+          "required": true,
+          "schema": "openapi/v1-native.json#/components/schemas/SalesUpdateRequest",
+          "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Features/Sales/SalesRequestDtos.cs#SalesRequestReader",
+          "formatterSource": "src/MyDmsVn.Server.AspNetCoreHost/Http/Binding/V1ValidatedRequestSource.cs#V1MutationRequestFormatter"
+        },
+        "query": [],
+        "path": {
+          "saleId": "canonical-positive-int64"
+        },
+        "bindingSource": "src/MyDmsVn.Server.AspNetCoreHost/Http/Binding/V1ValidatedRequestSource.cs#V1WriteMutationAttribute",
+        "fixtures": [
+          "fixtures/web2-v1/sales-update-request.json"
+        ]
+      },
+      "response": {
+        "status": 200,
+        "schema": "openapi/v1-native.json#/components/schemas/V1SuccessEnvelopeOfSalesDetailResponse",
+        "errorEnvelopeRef": "#/envelopes/error",
+        "fixtures": [
+          "fixtures/web2-v1/sales-update-response.json"
+        ]
+      },
+      "journal": {
+        "type": "document-write",
+        "operationKind": "Sales.Update",
+        "legacy-web11": "unjournalled",
+        "web4": "web4-v1",
+        "web5": "web4-v1",
+        "web6": "web4-v1; optional eligibility reads use the same identity",
+        "source": "src/MyDmsVn.Server.AspNetCoreHost/Http/Operations/V1OperationCanonicalizer.cs#Describe",
+        "intentFixture": "fixtures/web4-v1/sales-update-intent.json"
+      },
+      "source": "src/MyDmsVn.Server.AspNetCoreHost/Features/Sales/SalesReceiptsController.cs#Update",
+      "openApi": "openapi/v1-native.json#/paths/~1api~1v1~1sales-receipts~1{saleId}~1draft/put"
+    }
+  ]
+}
