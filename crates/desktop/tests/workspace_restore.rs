@@ -25,7 +25,7 @@ use mydmsvn_desktop::{
         layout::{self, Layout, Pane, TabDescriptor},
     },
 };
-use rusqlite::Connection;
+use rusqlite::{Connection, TransactionBehavior};
 
 const EPOCH: &str = "11111111-2222-4333-8444-555555555555";
 
@@ -240,7 +240,31 @@ fn receipt_editor_can_save_and_reopen_local_edits_without_a_network_session() {
         shell.set_online(false);
         app_harness(shell)
     };
+    // Hold a real SQLite writer lock through the first frame so this covers
+    // asynchronous restore even when the workstation is faster than CI.
+    let mut blocker = Connection::open(&path).unwrap();
+    let lock = blocker
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .unwrap();
     let mut harness = shell();
+    assert!(
+        harness
+            .query_by_label("Đang khôi phục bản nháp cục bộ…")
+            .is_some()
+    );
+    lock.rollback().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while harness
+        .query_by_label("Đang khôi phục bản nháp cục bộ…")
+        .is_some()
+    {
+        assert!(
+            Instant::now() < deadline,
+            "SQLite restore must finish before opening Receipt"
+        );
+        harness.run();
+        thread::sleep(Duration::from_millis(10));
+    }
     open(&mut harness, "Phiếu nhập");
     harness
         .get_by_role_and_label(Role::TextInput, "Ngày chứng từ")
