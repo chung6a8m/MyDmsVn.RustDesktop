@@ -1,21 +1,22 @@
+use client_core::{
+    drafts::{DraftBody, DraftId, DraftLine},
+    workspace::{Message, Workspace},
+};
 use egui::{Id, Ui, WidgetText};
 use egui_dock::{
-    DockArea, DockState, Node, NodePath, Split, TabDestination, TabInsert, TabPath, TabViewer,
-    tab_viewer::OnCloseResponse,
+    DockArea, DockState, Node, NodeIndex, NodePath, Split, TabDestination, TabInsert, TabPath,
+    TabViewer, Tree, tab_viewer::OnCloseResponse,
+};
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    sample_entry::{self, SampleEntry},
+    storage::layout::{Layout, Pane, TabDescriptor},
 };
 
-use crate::sample_entry::SampleEntry;
+pub use client_core::workspace::TabId;
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub struct TabId(u64);
-
-impl TabId {
-    pub fn get(self) -> u64 {
-        self.0
-    }
-}
-
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 pub enum Feature {
     Products,
     Warehouses,
@@ -53,6 +54,8 @@ pub struct WorkspaceTab {
     id: TabId,
     feature: Feature,
     content: TabContent,
+    draft: Option<DraftId>,
+    session_generation: Option<u64>,
     control: Option<Id>,
 }
 
@@ -66,13 +69,49 @@ impl WorkspaceTab {
     }
 
     fn widget_id(&self) -> Id {
-        Id::unique(("workspace-tab", self.id))
+        match self.session_generation {
+            Some(generation) => Id::unique(("workspace-tab", generation, self.id)),
+            None => Id::unique(("workspace-tab", self.id)),
+        }
     }
 
-    fn owns_focus(&self, focused: Id) -> bool {
+    pub fn draft_id(&self) -> Option<DraftId> {
+        self.draft
+    }
+
+    fn from_descriptor(descriptor: TabDescriptor, session_generation: Option<u64>) -> Self {
+        Self {
+            id: descriptor.id,
+            feature: descriptor.feature,
+            draft: descriptor.draft,
+            session_generation,
+            content: match descriptor.feature {
+                Feature::Receipt => TabContent::SampleEntry(SampleEntry::default()),
+                _ => TabContent::Placeholder,
+            },
+            control: None,
+        }
+    }
+
+    fn descriptor(&self) -> TabDescriptor {
+        TabDescriptor {
+            id: self.id,
+            feature: self.feature,
+            draft: self.draft,
+        }
+    }
+
+    fn lines<'a>(&self, workspace: &'a Workspace) -> Option<&'a [DraftLine]> {
+        match &workspace.draft(self.draft?)?.body {
+            DraftBody::ReceiptSample(lines) => Some(lines),
+        }
+    }
+
+    fn owns_focus(&self, workspace: &Workspace, focused: Id) -> bool {
         self.control == Some(focused)
-            || matches!(&self.content, TabContent::SampleEntry(entry)
-                if entry.owns_focus(self.widget_id(), focused))
+            || self
+                .lines(workspace)
+                .is_some_and(|lines| sample_entry::owns_focus(self.widget_id(), lines, focused))
     }
 
     pub fn sample_confirmations(&self) -> usize {
@@ -88,43 +127,61 @@ impl WorkspaceTab {
             TabContent::Placeholder => 0,
         }
     }
-
-    fn request_close(&mut self) -> OnCloseResponse {
-        OnCloseResponse::Close
-    }
 }
 
 pub(crate) struct Dock {
     state: DockState<WorkspaceTab>,
-    next_tab: u64,
     restore_focus: Option<TabId>,
+    session_generation: Option<u64>,
 }
 
 impl Default for Dock {
     fn default() -> Self {
         Self {
             state: DockState::new(Vec::new()),
-            next_tab: 1,
             restore_focus: None,
+            session_generation: None,
         }
     }
 }
 
 impl Dock {
-    pub(crate) fn open(&mut self, feature: Feature) {
-        let id = TabId(self.next_tab);
-        self.next_tab += 1;
-        let content = match feature {
-            Feature::Receipt => TabContent::SampleEntry(SampleEntry::default()),
-            _ => TabContent::Placeholder,
+    pub(crate) fn for_session(generation: u64) -> Self {
+        Self {
+            session_generation: Some(generation),
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn open(&mut self, workspace: &mut Workspace, feature: Feature) {
+        let (id, draft) = if feature == Feature::Receipt {
+            let (id, draft) = workspace.new_receipt();
+            (id, Some(draft))
+        } else {
+            (workspace.open_tab(None).expect("new tab"), None)
         };
-        self.state.push_to_focused_leaf(WorkspaceTab {
-            id,
-            feature,
-            content,
-            control: None,
-        });
-        self.activate(id);
+        self.push(TabDescriptor { id, feature, draft });
+    }
+
+    pub(crate) fn reopen(&mut self, workspace: &mut Workspace, draft: DraftId) {
+        if let Some(id) = workspace.tab_for_draft(draft) {
+            self.activate(id);
+        } else if let Some(id) = workspace.open_tab(Some(draft)) {
+            self.push(TabDescriptor {
+                id,
+                feature: Feature::Receipt,
+                draft: Some(draft),
+            });
+        }
+    }
+
+    fn push(&mut self, descriptor: TabDescriptor) {
+        self.state
+            .push_to_focused_leaf(WorkspaceTab::from_descriptor(
+                descriptor,
+                self.session_generation,
+            ));
+        self.activate(descriptor.id);
     }
 
     pub(crate) fn tabs(&self) -> impl Iterator<Item = &WorkspaceTab> {
@@ -136,13 +193,14 @@ impl Dock {
         leaf.tabs.get(leaf.active.0)
     }
 
-    pub(crate) fn sync_keyboard_focus(&mut self, focused: Option<Id>) {
+    pub(crate) fn sync_keyboard_focus(&mut self, workspace: &Workspace, focused: Option<Id>) {
         let Some(focused) = focused else {
             return;
         };
         let owner = self.state.iter_all_tabs().find_map(|(path, tab)| {
             let leaf = self.state.leaf(path.node_path()).ok()?;
-            (leaf.active == path.tab && tab.owns_focus(focused)).then_some(path.node_path())
+            (leaf.active == path.tab && tab.owns_focus(workspace, focused))
+                .then_some(path.node_path())
         });
         if let Some(path) = owner {
             self.state.set_focused_node_and_surface(path);
@@ -189,19 +247,14 @@ impl Dock {
         self.activate(ids[(active + step) % ids.len()]);
     }
 
-    pub(crate) fn close_active(&mut self) {
-        let Some(path) = self.active_path() else {
-            return;
-        };
-        let tab = &mut self
-            .state
-            .leaf_mut(path.node_path())
-            .expect("active tab is in a leaf")
-            .tabs[path.tab.0];
-        if matches!(tab.request_close(), OnCloseResponse::Close) {
-            self.state.remove_tab(path);
+    pub(crate) fn close_active(&mut self, workspace: &mut Workspace) {
+        if let Some(tab) = self
+            .active_path()
+            .and_then(|path| self.state.remove_tab(path))
+        {
+            workspace.update(Message::CloseTab(tab.id));
+            self.restore_active();
         }
-        self.restore_active();
     }
 
     pub(crate) fn split_right(&mut self) {
@@ -251,7 +304,7 @@ impl Dock {
         }
     }
 
-    pub(crate) fn show(&mut self, ui: &mut Ui) {
+    pub(crate) fn show(&mut self, ui: &mut Ui, workspace: &mut Workspace) {
         let previous = self.active_tab().map(WorkspaceTab::id);
         DockArea::new(&mut self.state)
             .style(egui_dock::Style::from_egui(ui.style()))
@@ -259,6 +312,7 @@ impl Dock {
                 ui,
                 &mut WorkspaceViewer {
                     restore_focus: &mut self.restore_focus,
+                    workspace,
                 },
             );
         if self.active_tab().map(WorkspaceTab::id) != previous {
@@ -289,6 +343,7 @@ impl Dock {
 
 struct WorkspaceViewer<'a> {
     restore_focus: &'a mut Option<TabId>,
+    workspace: &'a mut Workspace,
 }
 
 impl TabViewer for WorkspaceViewer<'_> {
@@ -308,6 +363,7 @@ impl TabViewer for WorkspaceViewer<'_> {
             self.restore_focus.take();
         }
         let id = self.id(tab);
+        let lines = tab.lines(self.workspace).map(<[DraftLine]>::to_vec);
         let control = match &mut tab.content {
             TabContent::Placeholder => {
                 let status = ui.add(
@@ -319,13 +375,19 @@ impl TabViewer for WorkspaceViewer<'_> {
                 }
                 status.id
             }
-            TabContent::SampleEntry(entry) => entry.show(ui, id, restore),
+            TabContent::SampleEntry(entry) => {
+                let mut lines = lines.expect("open Receipt has a draft");
+                let action = entry.show(ui, id, restore, &mut lines);
+                self.workspace.update(Message::EditLines(tab.id, lines));
+                action
+            }
         };
         tab.control = Some(control);
     }
 
     fn on_close(&mut self, tab: &mut Self::Tab) -> OnCloseResponse {
-        tab.request_close()
+        self.workspace.update(Message::CloseTab(tab.id));
+        OnCloseResponse::Close
     }
 
     fn allowed_in_windows(&self, _tab: &mut Self::Tab) -> bool {
@@ -334,5 +396,167 @@ impl TabViewer for WorkspaceViewer<'_> {
 
     fn scroll_bars(&self, _tab: &Self::Tab) -> [bool; 2] {
         [false, false]
+    }
+}
+
+impl Dock {
+    pub(crate) fn reset_layout(&mut self) {
+        let active = self.active_tab().map(WorkspaceTab::id);
+        let paths: Vec<_> = self.state.iter_all_tabs().map(|(_, tab)| tab.id).collect();
+        let tabs = paths
+            .into_iter()
+            .filter_map(|id| self.path(id).and_then(|path| self.state.remove_tab(path)))
+            .collect();
+        self.state = DockState::new(tabs);
+        if let Some(id) = active {
+            self.activate(id);
+        }
+    }
+
+    pub(crate) fn layout(&self, workspace: &Workspace) -> Layout {
+        let can_restore = |tab: &WorkspaceTab| {
+            tab.draft.is_none_or(|draft| {
+                workspace
+                    .revision(draft)
+                    .is_some_and(|revision| revision > 0)
+            })
+        };
+        let root = snapshot_pane(self.state.main_surface(), NodeIndex::root(), &can_restore);
+        let active = self
+            .active_tab()
+            .filter(|tab| can_restore(tab))
+            .map(WorkspaceTab::id)
+            .or_else(|| root.as_ref().map(first_active));
+        Layout { root, active }
+    }
+
+    pub(crate) fn restore_layout(&mut self, workspace: &mut Workspace, layout: Layout) -> bool {
+        let Some(root) = layout.root else {
+            return true;
+        };
+        if !drafts_available(&root, workspace) {
+            return false;
+        }
+        self.state = DockState::new(seed_tabs(&root, self.session_generation));
+        restore_pane(
+            self.state.main_surface_mut(),
+            NodeIndex::root(),
+            &root,
+            workspace,
+            self.session_generation,
+        );
+        if let Some(active) = layout.active {
+            self.activate(active);
+        }
+        true
+    }
+}
+
+fn snapshot_pane(
+    tree: &Tree<WorkspaceTab>,
+    index: NodeIndex,
+    can_restore: &impl Fn(&WorkspaceTab) -> bool,
+) -> Option<Pane> {
+    match tree.iter().nth(index.0)? {
+        Node::Leaf(leaf) => {
+            let tabs: Vec<_> = leaf
+                .tabs
+                .iter()
+                .filter(|tab| can_restore(tab))
+                .map(WorkspaceTab::descriptor)
+                .collect();
+            let active = leaf
+                .tabs
+                .get(leaf.active.0)
+                .filter(|tab| can_restore(tab))
+                .map(WorkspaceTab::id)
+                .or_else(|| tabs.first().map(|tab| tab.id))?;
+            Some(Pane::Tabs { tabs, active })
+        }
+        node @ (Node::Horizontal(split) | Node::Vertical(split)) => {
+            let first = snapshot_pane(tree, index.left(), can_restore);
+            let second = snapshot_pane(tree, index.right(), can_restore);
+            match (first, second) {
+                (Some(first), Some(second)) => Some(Pane::Split {
+                    horizontal: matches!(node, Node::Horizontal(_)),
+                    fraction: split.fraction,
+                    first: Box::new(first),
+                    second: Box::new(second),
+                }),
+                (first, second) => first.or(second),
+            }
+        }
+        Node::Empty => None,
+    }
+}
+
+fn first_active(pane: &Pane) -> TabId {
+    match pane {
+        Pane::Tabs { active, .. } => *active,
+        Pane::Split { first, .. } => first_active(first),
+    }
+}
+
+fn drafts_available(pane: &Pane, workspace: &Workspace) -> bool {
+    match pane {
+        Pane::Tabs { tabs, .. } => tabs.iter().all(|tab| {
+            tab.draft
+                .is_none_or(|draft| workspace.draft(draft).is_some())
+        }),
+        Pane::Split { first, second, .. } => {
+            drafts_available(first, workspace) && drafts_available(second, workspace)
+        }
+    }
+}
+
+fn seed_tabs(pane: &Pane, generation: Option<u64>) -> Vec<WorkspaceTab> {
+    match pane {
+        Pane::Tabs { tabs, .. } => tabs
+            .iter()
+            .copied()
+            .map(|tab| WorkspaceTab::from_descriptor(tab, generation))
+            .collect(),
+        Pane::Split { first, .. } => seed_tabs(first, generation),
+    }
+}
+
+fn restore_pane(
+    tree: &mut Tree<WorkspaceTab>,
+    index: NodeIndex,
+    pane: &Pane,
+    workspace: &mut Workspace,
+    generation: Option<u64>,
+) {
+    match pane {
+        Pane::Tabs { tabs, active } => {
+            for tab in tabs {
+                assert!(workspace.restore_tab(tab.id, tab.draft));
+            }
+            tree.leaf_mut(index).expect("seeded leaf").active = tabs
+                .iter()
+                .position(|tab| tab.id == *active)
+                .expect("validated active tab")
+                .into();
+        }
+        Pane::Split {
+            horizontal,
+            fraction,
+            first,
+            second,
+        } => {
+            let direction = if *horizontal {
+                Split::Right
+            } else {
+                Split::Below
+            };
+            let [left, right] = tree.split(
+                index,
+                direction,
+                *fraction,
+                Node::leaf_with(seed_tabs(second, generation)),
+            );
+            restore_pane(tree, left, first, workspace, generation);
+            restore_pane(tree, right, second, workspace, generation);
+        }
     }
 }

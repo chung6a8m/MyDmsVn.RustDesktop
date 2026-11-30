@@ -1,16 +1,9 @@
+use client_core::drafts::{DraftLine, LineId};
 use egui::{Align, Event, EventFilter, FocusDirection, Id, ImeEvent, Key, Modifiers, TextEdit, Ui};
 use egui_extras::{Column, TableBuilder};
 
 const ROW_HEIGHT: f32 = 28.0;
 const COLUMN_LABELS: [&str; 2] = ["Tên mặt hàng", "Số lượng"];
-
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub(crate) struct LineId(pub(crate) u64);
-
-pub(crate) struct GridRow {
-    pub(crate) id: LineId,
-    pub(crate) draft: [String; 2],
-}
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct Cell {
@@ -32,7 +25,7 @@ pub(crate) struct BusinessGrid {
 }
 
 impl BusinessGrid {
-    pub(crate) fn advance(&mut self, rows: &[GridRow], from: Cell) {
+    pub(crate) fn advance(&mut self, rows: &[DraftLine], from: Cell) {
         if let Some(cell) = adjacent(rows, from, false) {
             self.selected = Some(cell);
             self.focus_pending = true;
@@ -43,7 +36,7 @@ impl BusinessGrid {
         &mut self,
         ui: &mut Ui,
         id: Id,
-        rows: &mut [GridRow],
+        rows: &mut [DraftLine],
         restore_focus: bool,
     ) -> Option<CellCommand> {
         let Some(first) = rows.first() else {
@@ -170,7 +163,7 @@ impl BusinessGrid {
                         row.col(|ui| {
                             let response = ui
                                 .add(
-                                    TextEdit::singleline(&mut data.draft[column])
+                                    TextEdit::singleline(&mut data.cells[column])
                                         .id(id.with(cell))
                                         .desired_width(f32::INFINITY)
                                         // egui's focus pass runs before the grid reads IME events.
@@ -201,7 +194,7 @@ impl BusinessGrid {
     }
 }
 
-pub(crate) fn owns_editor(id: Id, rows: &[GridRow], focused: Id) -> bool {
+pub(crate) fn owns_editor(id: Id, rows: &[DraftLine], focused: Id) -> bool {
     rows.iter().any(|row| {
         (0..COLUMN_LABELS.len()).any(|column| {
             focused
@@ -213,11 +206,11 @@ pub(crate) fn owns_editor(id: Id, rows: &[GridRow], focused: Id) -> bool {
     })
 }
 
-fn row_index(rows: &[GridRow], cell: Cell) -> Option<usize> {
+fn row_index(rows: &[DraftLine], cell: Cell) -> Option<usize> {
     rows.iter().position(|row| row.id == cell.line)
 }
 
-fn adjacent(rows: &[GridRow], cell: Cell, backwards: bool) -> Option<Cell> {
+fn adjacent(rows: &[DraftLine], cell: Cell, backwards: bool) -> Option<Cell> {
     let count = COLUMN_LABELS.len();
     let current = row_index(rows, cell)? * count + cell.column;
     let next = if backwards {

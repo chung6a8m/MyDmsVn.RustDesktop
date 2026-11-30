@@ -5,6 +5,14 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+client_core = { path = "../client_core" }
+directories = "=6.0.0"
+rusqlite = { version = "=0.43.0", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tempfile = "3"
+tokio = { version = "1", features = ["rt-multi-thread", "sync"] }
 eframe.workspace = true
 egui.workspace = true
 egui_dock.workspace = true

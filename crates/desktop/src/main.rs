@@ -1,4 +1,4 @@
-use mydmsvn_desktop::{app::configure_fonts, shell::Shell};
+use mydmsvn_desktop::{app::configure_fonts, shell::Shell, storage::Worker};
 
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
@@ -16,7 +16,8 @@ fn main() -> eframe::Result {
             if let Some(render_state) = &context.wgpu_render_state {
                 eprintln!("MyDmsVn renderer: {:?}", render_state.adapter.get_info());
             }
-            Ok(Box::new(Shell::default()))
+            let worker = Worker::for_app(context.egui_ctx.clone())?;
+            Ok(Box::new(Shell::with_runner(worker)))
         }),
     )
 }

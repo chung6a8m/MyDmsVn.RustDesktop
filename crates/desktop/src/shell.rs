@@ -1,13 +1,41 @@
+use client_core::{
+    drafts::{DraftId, Scope},
+    workspace::{Failure, Message, Status, Workspace},
+};
 use egui::{Event, Key, Modifiers, Ui};
 
-use crate::dock::{Dock, Feature, WorkspaceTab};
+use crate::{
+    dock::{Dock, Feature, WorkspaceTab},
+    storage::{Command, Reply, Runner, layout::Layout},
+};
 
 #[derive(Default)]
 pub struct Shell {
     dock: Dock,
+    workspace: Workspace,
+    runner: Option<Box<dyn Runner>>,
+    saved_layout: Option<Layout>,
+    saving_layout: Option<Layout>,
+    layout_failure: Option<Failure>,
+    defaulted_layout: bool,
+    delete_confirmation: Option<DraftId>,
+    close_delayed: bool,
 }
 
 impl Shell {
+    pub fn with_runner(runner: impl Runner + 'static) -> Self {
+        Self {
+            runner: Some(Box::new(runner)),
+            ..Self::default()
+        }
+    }
+
+    pub fn runtime_handle(&self) -> Option<tokio::runtime::Handle> {
+        self.runner
+            .as_ref()
+            .and_then(|runner| runner.runtime_handle())
+    }
+
     pub fn active_tab(&self) -> Option<&WorkspaceTab> {
         self.dock.active_tab()
     }
@@ -15,18 +43,300 @@ impl Shell {
     pub fn pane_count(&self) -> usize {
         self.dock.pane_count()
     }
+
+    /// Session establishment is supplied by the authenticated transport.
+    pub fn set_authenticated_scope(&mut self, scope: Option<Scope>) {
+        self.saved_layout = None;
+        self.saving_layout = None;
+        self.layout_failure = None;
+        self.defaulted_layout = false;
+        self.delete_confirmation = None;
+        self.dispatch(Message::Session(scope));
+        self.dock = Dock::for_session(self.workspace.view_generation());
+    }
+
+    pub fn set_online(&mut self, online: bool) {
+        self.dispatch(Message::ConnectivityChanged(online));
+    }
+
+    fn dispatch(&mut self, message: Message) {
+        if let Some(effect) = self.workspace.update(message) {
+            let task = effect.task().clone();
+            if let Err(failure) = self.submit(Command::Draft(effect)) {
+                self.workspace
+                    .update(Message::Completed(task, Err(failure)));
+            }
+        }
+    }
+
+    fn submit(&mut self, command: Command) -> Result<(), Failure> {
+        self.runner
+            .as_mut()
+            .ok_or(Failure::Unavailable)?
+            .submit(command)
+    }
+
+    fn is_scoped(&self) -> bool {
+        self.workspace.context().is_some()
+    }
+
+    fn poll(&mut self) {
+        // At most one queue's worth of completed work per frame.
+        for _ in 0..crate::storage::CAPACITY {
+            let Some(reply) = self.runner.as_mut().and_then(|runner| runner.poll()) else {
+                break;
+            };
+            match reply {
+                Reply::Draft(task, result) => self.dispatch(Message::Completed(task, result)),
+                Reply::Restored(task, result, layout) => {
+                    if self.workspace.context().as_ref() != Some(&task.context) {
+                        continue;
+                    }
+                    let previously_restored = self.workspace.is_restored();
+                    self.dispatch(Message::Completed(task, result));
+                    if !previously_restored && self.workspace.is_restored() {
+                        self.finish_restore(layout);
+                    }
+                }
+                Reply::Layout(context, result) => {
+                    if self.workspace.context().as_ref() == Some(&context) {
+                        let layout = self.saving_layout.take();
+                        match result {
+                            Ok(()) => self.saved_layout = layout,
+                            Err(failure)
+                                if layout.as_ref() == Some(&self.dock.layout(&self.workspace)) =>
+                            {
+                                self.layout_failure = Some(failure);
+                            }
+                            Err(_) => {}
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn finish_restore(&mut self, layout: Result<Option<Layout>, Failure>) {
+        let restored = match layout {
+            Ok(Some(layout)) => {
+                let restored = self.dock.restore_layout(&mut self.workspace, layout);
+                self.defaulted_layout = !restored;
+                restored
+            }
+            Ok(None) => false,
+            Err(_) => {
+                self.defaulted_layout = true;
+                false
+            }
+        };
+        if !restored {
+            let drafts: Vec<_> = self.workspace.drafts().map(|draft| draft.id).collect();
+            for draft in drafts {
+                self.dock.reopen(&mut self.workspace, draft);
+            }
+        }
+        self.saved_layout = Some(self.dock.layout(&self.workspace));
+    }
+
+    fn persist_layout(&mut self) {
+        if !self.workspace.is_restored()
+            || self.saving_layout.is_some()
+            || self.layout_failure.is_some()
+        {
+            return;
+        }
+        let Some(context) = self.workspace.context() else {
+            return;
+        };
+        let current = self.dock.layout(&self.workspace);
+        if self.saved_layout.as_ref() != Some(&current) {
+            match self.submit(Command::Layout(context, current.clone())) {
+                Ok(()) => self.saving_layout = Some(current),
+                Err(failure) => self.layout_failure = Some(failure),
+            }
+        }
+    }
+
+    fn finish_native_close(&mut self, context: &egui::Context) {
+        let requested = context.input(|input| input.viewport().close_requested());
+        let writing = self.saving_layout.is_some() || self.workspace.has_pending_draft_write();
+        if requested && writing {
+            context.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.close_delayed = true;
+        } else if self.close_delayed && !writing {
+            self.close_delayed = false;
+            if self.layout_failure.is_none() && !self.workspace.has_failed_draft_write() {
+                context.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        }
+    }
+
+    fn save_active(&mut self) {
+        if let Some(tab) = self.dock.active_tab() {
+            self.dispatch(Message::Save(tab.id()));
+        }
+    }
+
+    fn reset_layout(&mut self) {
+        self.dock.reset_layout();
+        self.saved_layout = None;
+        self.layout_failure = None;
+        self.defaulted_layout = false;
+    }
+
+    fn draft_toolbar(&mut self, ui: &mut Ui) {
+        match self.workspace.restore_status() {
+            Status::Working => {
+                ui.label("Đang khôi phục bản nháp cục bộ…");
+            }
+            Status::Failed(failure) => {
+                ui.label(failure_label(failure, "Khôi phục bản nháp thất bại."));
+                if ui.button("Thử khôi phục lại").clicked() {
+                    self.dispatch(Message::Restore);
+                }
+            }
+            Status::Ready => {
+                if let Some(draft) = self.dock.active_tab().and_then(WorkspaceTab::draft_id) {
+                    let status = self.workspace.draft_status(draft).expect("open draft");
+                    let dirty = self.workspace.is_dirty(draft);
+                    let info = match status {
+                        Status::Working => "Đang lưu bản nháp…".to_owned(),
+                        Status::Failed(failure) => failure_label(
+                            failure,
+                            "Lưu bản nháp thất bại. Nội dung đang sửa vẫn còn.",
+                        )
+                        .to_owned(),
+                        Status::Ready if dirty => "Bản nháp có thay đổi chưa lưu.".to_owned(),
+                        Status::Ready => format!(
+                            "Đã lưu cục bộ · bản {}",
+                            self.workspace.revision(draft).unwrap_or(0)
+                        ),
+                    };
+                    if ui
+                        .add_enabled(
+                            dirty && *status != Status::Working,
+                            egui::Button::new("Lưu bản nháp cục bộ"),
+                        )
+                        .clicked()
+                    {
+                        self.save_active();
+                    }
+                    ui.label(info);
+                }
+                if self.defaulted_layout {
+                    ui.label("Đã dùng bố cục mặc định để mở không gian làm việc.");
+                }
+                if let Some(failure) = &self.layout_failure {
+                    ui.label(failure_label(failure, "Lưu bố cục thất bại."));
+                    if ui.button("Thử lưu bố cục lại").clicked() {
+                        self.layout_failure = None;
+                    }
+                }
+            }
+        }
+    }
+
+    fn confirm_delete(&mut self, context: &egui::Context) {
+        let Some(draft) = self.delete_confirmation else {
+            return;
+        };
+        let dialog = egui::Modal::new(egui::Id::unique(("confirm-delete-draft", draft))).show(
+            context,
+            |ui| {
+                ui.label("Xóa bản nháp này khỏi bộ lưu trữ cục bộ?");
+                ui.horizontal(|ui| {
+                    if ui.button("Hủy xóa").clicked() {
+                        ui.close();
+                    }
+                    ui.button("Xác nhận xóa bản nháp").clicked()
+                })
+                .inner
+            },
+        );
+        if dialog.inner {
+            self.dispatch(Message::Delete(draft));
+            self.delete_confirmation = None;
+        } else if dialog.should_close() {
+            self.delete_confirmation = None;
+        }
+    }
+
+    fn draft_menu(&mut self, ui: &mut Ui) {
+        let drafts: Vec<_> = self
+            .workspace
+            .drafts()
+            .filter(|draft| self.workspace.tab_for_draft(draft.id).is_none())
+            .map(|draft| draft.id)
+            .collect();
+        if drafts.is_empty() {
+            ui.label("Không có bản nháp đã đóng.");
+        }
+        for draft in drafts {
+            let pending = self.workspace.is_deleting(draft);
+            let label = draft.as_uuid().simple().to_string();
+            ui.push_id(draft, |ui| {
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(
+                            !pending,
+                            egui::Button::new(format!("Mở bản nháp {}", &label[..8])),
+                        )
+                        .clicked()
+                    {
+                        self.dock.reopen(&mut self.workspace, draft);
+                        self.delete_confirmation = None;
+                        ui.close();
+                    }
+                    if ui
+                        .add_enabled(!pending, egui::Button::new("Xóa bản nháp"))
+                        .accessible_name(format!("Xóa bản nháp {}", &label[..8]))
+                        .clicked()
+                    {
+                        self.delete_confirmation = Some(draft);
+                        ui.close();
+                    }
+                });
+                match self.workspace.draft_status(draft) {
+                    Some(Status::Working) => {
+                        ui.label(if pending {
+                            "Đang xóa bản nháp…"
+                        } else {
+                            "Đang lưu bản nháp…"
+                        });
+                    }
+                    Some(Status::Failed(failure)) => {
+                        ui.label(failure_label(failure, "Thao tác bản nháp thất bại."));
+                    }
+                    _ => {}
+                }
+            });
+        }
+    }
+}
+
+fn failure_label<'a>(failure: &Failure, storage: &'a str) -> &'a str {
+    match failure {
+        Failure::Busy => "Hàng đợi lưu trữ đang bận. Vui lòng thử lại.",
+        Failure::Unavailable => "Bộ lưu trữ cục bộ không khả dụng.",
+        Failure::Storage => storage,
+        Failure::RevisionConflict => {
+            "Bản nháp đã thay đổi trong phiên khác. Nội dung trong phiên này vẫn còn."
+        }
+    }
 }
 
 impl eframe::App for Shell {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         render(ui, self);
+        self.finish_native_close(ui.ctx());
     }
 }
 
 pub fn render(ui: &mut Ui, shell: &mut Shell) {
+    shell.poll();
     shell
         .dock
-        .sync_keyboard_focus(ui.memory(|memory| memory.focused()));
+        .sync_keyboard_focus(&shell.workspace, ui.memory(|memory| memory.focused()));
     let mut focus_menu = false;
     ui.input_mut(|input| {
         input.events.retain(|event| {
@@ -48,7 +358,7 @@ pub fn render(ui: &mut Ui, shell: &mut Shell) {
                 }
                 (Key::W, m) if m.matches_exact(Modifiers::CTRL) => {
                     if !repeat {
-                        shell.dock.close_active();
+                        shell.dock.close_active(&mut shell.workspace);
                     }
                 }
                 (Key::F6, Modifiers::NONE) => focus_menu = true,
@@ -61,33 +371,43 @@ pub fn render(ui: &mut Ui, shell: &mut Shell) {
     egui::Panel::top("desktop-navigation").show(ui, |ui| {
         egui::MenuBar::new().ui(ui, |ui| {
             ui.strong("MyDmsVn");
-            let features = ui.menu_button("Tính năng", |ui| {
-                for feature in Feature::ALL {
-                    if ui.button(feature.title()).clicked() {
-                        shell.dock.open(feature);
-                        ui.close();
+            let ready = !shell.is_scoped() || shell.workspace.is_restored();
+            ui.add_enabled_ui(ready, |ui| {
+                let features = ui.menu_button("Tính năng", |ui| {
+                    for feature in Feature::ALL {
+                        if ui.button(feature.title()).clicked() {
+                            shell.dock.open(&mut shell.workspace, feature);
+                            ui.close();
+                        }
                     }
+                });
+                if focus_menu {
+                    features.response.request_focus();
+                }
+                ui.menu_button("Không gian làm việc", |ui| workspace_menu(ui, shell));
+                if shell.is_scoped() {
+                    ui.menu_button("Bản nháp cục bộ", |ui| shell.draft_menu(ui));
                 }
             });
-            if focus_menu {
-                features.response.request_focus();
-            }
-            ui.menu_button("Không gian làm việc", |ui| {
-                workspace_menu(ui, &mut shell.dock)
-            });
         });
+        if shell.is_scoped() {
+            ui.horizontal_wrapped(|ui| shell.draft_toolbar(ui));
+        }
     });
 
     egui::CentralPanel::default().show(ui, |ui| {
         if shell.dock.tabs().next().is_none() {
             ui.label("Mở tài liệu từ menu Tính năng.");
         } else {
-            shell.dock.show(ui);
+            shell.dock.show(ui, &mut shell.workspace);
         }
     });
+    shell.confirm_delete(ui.ctx());
+    shell.persist_layout();
 }
 
-fn workspace_menu(ui: &mut Ui, dock: &mut Dock) {
+fn workspace_menu(ui: &mut Ui, shell: &mut Shell) {
+    let dock = &mut shell.dock;
     let active = dock.active_tab().map(WorkspaceTab::id);
     let tabs: Vec<_> = dock.tabs().map(|tab| (tab.id(), tab.feature())).collect();
     for (id, feature) in tabs {
@@ -106,18 +426,79 @@ fn workspace_menu(ui: &mut Ui, dock: &mut Dock) {
     let move_tab = ui.add_enabled(has_split, egui::Button::new("Chuyển sang vùng kế tiếp"));
     let expand = ui.add_enabled(has_split, egui::Button::new("Mở rộng vùng đang chọn"));
     let shrink = ui.add_enabled(has_split, egui::Button::new("Thu hẹp vùng đang chọn"));
+    let reset = shell.is_scoped() && ui.button("Đặt lại bố cục").clicked();
     if close.clicked() {
-        dock.close_active();
+        shell.dock.close_active(&mut shell.workspace);
     } else if split.clicked() {
-        dock.split_right();
+        shell.dock.split_right();
     } else if move_tab.clicked() {
-        dock.move_to_next_pane();
+        shell.dock.move_to_next_pane();
     } else if expand.clicked() {
-        dock.resize_active_pane(0.1);
+        shell.dock.resize_active_pane(0.1);
     } else if shrink.clicked() {
-        dock.resize_active_pane(-0.1);
+        shell.dock.resize_active_pane(-0.1);
+    } else if reset {
+        shell.reset_layout();
     } else {
         return;
     }
     ui.close();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{RawInput, ViewportCommand, ViewportEvent, ViewportId};
+
+    #[test]
+    fn native_close_waits_for_follow_up_layout_write() {
+        let context = egui::Context::default();
+        let mut close = RawInput::default();
+        close
+            .viewports
+            .get_mut(&ViewportId::ROOT)
+            .unwrap()
+            .events
+            .push(ViewportEvent::Close);
+        let mut shell = Shell {
+            saving_layout: Some(Layout {
+                root: None,
+                active: None,
+            }),
+            ..Shell::default()
+        };
+
+        let mut output = context.run_ui(close, |ui| shell.finish_native_close(ui.ctx()));
+        output.textures_delta.clear();
+        assert!(
+            output.viewport_output[&ViewportId::ROOT]
+                .commands
+                .iter()
+                .any(|command| matches!(command, ViewportCommand::CancelClose))
+        );
+
+        // When a newer layout is submitted after the previous ack, native close keeps waiting.
+        let mut output = context.run_ui(RawInput::default(), |ui| {
+            shell.finish_native_close(ui.ctx())
+        });
+        output.textures_delta.clear();
+        assert!(
+            !output.viewport_output[&ViewportId::ROOT]
+                .commands
+                .iter()
+                .any(|command| matches!(command, ViewportCommand::Close))
+        );
+
+        shell.saving_layout = None;
+        let mut output = context.run_ui(RawInput::default(), |ui| {
+            shell.finish_native_close(ui.ctx())
+        });
+        output.textures_delta.clear();
+        assert!(
+            output.viewport_output[&ViewportId::ROOT]
+                .commands
+                .iter()
+                .any(|command| matches!(command, ViewportCommand::Close))
+        );
+    }
 }
