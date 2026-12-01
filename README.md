@@ -37,3 +37,5 @@ cargo test --workspace --locked
 Rustup dùng phiên bản ở `rust-toolchain.toml`. Build cần toolchain MSVC cho Windows. Bằng chứng build, thử cửa sổ native và snapshot được ghi trong roadmap.
 
 [Tải và kiểm gói Windows, sao lưu dữ liệu và xử lý nâng cấp](docs/operations/windows-release.md).
+
+[Đo dung lượng build, dọn compiler output và bật profile chẩn đoán](docs/operations/windows-build-storage.md).

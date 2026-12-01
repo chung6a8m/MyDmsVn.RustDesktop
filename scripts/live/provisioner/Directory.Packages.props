@@ -1,0 +1,3 @@
+<Project>
+  <Import Project="$(Backend)/Directory.Packages.props" Condition="'$(Backend)' != ''" />
+</Project>

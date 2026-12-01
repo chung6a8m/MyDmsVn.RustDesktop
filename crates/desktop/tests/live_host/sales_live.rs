@@ -1,5 +1,4 @@
-#[path = "support/live.rs"]
-mod live;
+use super::live;
 
 use std::{cell::Cell, path::PathBuf, process::Command};
 
@@ -27,7 +26,8 @@ use mydmsvn_desktop::{
 };
 use serde_json::json;
 
-const CASE: &str = "live_sales_keeps_line_identity_and_recovers_post_after_actor_switch";
+const CASE: &str =
+    "sales_live::live_sales_keeps_line_identity_and_recovers_post_after_actor_switch";
 
 fn id(key: &str) -> i32 {
     std::env::var(key).unwrap().parse().unwrap()
@@ -124,7 +124,7 @@ fn live_web5_sales_not_observed_requires_certification_review_and_a_new_action()
             "Operation":record.operation_id(),"Hash":record.fingerprint()
         });
         let operator = Command::new("pwsh")
-            .args(["-NoProfile","-File","target/rd-live/fixture.ps1","CertifySalesNoDispatch","-Identity",&identity.to_string()])
+            .args(["-NoProfile","-File","scripts/live/fixture.ps1","CertifySalesNoDispatch","-Identity",&identity.to_string()])
             .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
             .output().unwrap();
         assert!(

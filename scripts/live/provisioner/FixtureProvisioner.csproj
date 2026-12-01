@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Vps04Server>true</Vps04Server>
+    <IsPackable>false</IsPackable>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="dbup-sqlserver" />
+    <PackageReference Include="Microsoft.Data.SqlClient" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" VersionOverride="9.0.13" />
+    <ProjectReference Include="$(Backend)/src/MyDmsVn.Server.Infrastructure/MyDmsVn.Server.Infrastructure.csproj"
+      AdditionalProperties="Vps04Server=true" />
+    <Compile Include="$(Backend)/src/MyDmsVn.Server.DbMigrator/DatabaseMigrationRunner.cs" />
+    <Compile Include="$(Backend)/src/MyDmsVn.Server.DbMigrator/MigrationConnectionManager.cs" />
+    <Compile Include="$(Backend)/src/MyDmsVn.Server.DbMigrator/Schema9MaintenanceValidator.cs" />
+    <Compile Include="$(Backend)/src/MyDmsVn.Server.DbMigrator/Schema10WebMaintenanceValidator.cs" />
+    <Compile Include="$(Backend)/src/MyDmsVn.Server.DbMigrator/Schema11WebMaintenanceValidator.cs" />
+    <EmbeddedResource Include="$(Backend)/src/MyDmsVn.Server.DbMigrator/Scripts/*.sql">
+      <LogicalName>MyDmsVn.Server.DbMigrator.Scripts.%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+</Project>
