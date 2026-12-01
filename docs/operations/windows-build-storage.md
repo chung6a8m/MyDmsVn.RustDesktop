@@ -53,3 +53,11 @@ cargo test --locked -p mydmsvn-desktop --test recovery_flow
 ```
 
 Với `--exact`, dùng tên module kèm tên ca, ví dụ `shell::shell_snapshot_on_d3d12_software_adapter`. Xem ánh xạ các target cũ và cách đo của increment. [RD-BUILD-01](../roadmap/rd-build-01.md)
+
+## Ngưỡng theo dõi
+
+Lượt build test sạch với profile nhẹ ở 01A dùng 2,52 GiB logic. Bắt đầu với cảnh báo 6 GiB tổng output để có chỗ cho profile chẩn đoán, gói phát hành cục bộ hoặc output IDE. Hai ngưỡng sau dùng để xem lại dung lượng đang chiếm và dự phòng trước workload lớn. Điều chỉnh theo các profile và output thực tế đang giữ.
+
+```powershell
+./scripts/Measure-BuildStorage.ps1 -Profile test -WarningBytes 6GB -MinimumFreeBytes 25GB
+```

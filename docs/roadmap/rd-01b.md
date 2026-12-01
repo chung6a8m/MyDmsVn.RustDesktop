@@ -12,7 +12,7 @@ Kiểm tra trên máy A, Windows 26H2 build 26300.9974 (Asia/Bangkok). Rust 1.10
 
 ## Kiểm tra
 
-Các ca reducer ở [workspace.rs](../../crates/client_core/tests/workspace.rs) và các ca dùng SQLite thật trên đĩa, worker và renderer ở [workspace_restore.rs](../../crates/desktop/tests/workspace_restore.rs).
+Các ca reducer ở [workspace.rs](../../crates/client_core/tests/workspace.rs) và các ca dùng SQLite thật trên đĩa, worker và renderer ở [workspace_restore.rs](../../crates/desktop/tests/ui/workspace_restore.rs).
 
 | Lệnh | Kết quả |
 | --- | --- |
