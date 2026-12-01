@@ -34,6 +34,12 @@ jobs:
       - name: Test workspace backup verification
         shell: pwsh
         run: ./scripts/Test-WindowsWorkspaceBackup.ps1
+      - name: Test build storage tools
+        shell: pwsh
+        run: ./scripts/Test-BuildStorage.ps1
+      - name: Test live harness configuration with synthetic data
+        shell: pwsh
+        run: ./scripts/live/Test-LiveHarness.ps1
       - name: Test, build and verify the Windows release
         id: package
         shell: pwsh

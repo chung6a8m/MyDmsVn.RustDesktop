@@ -124,7 +124,7 @@ fn live_web5_sales_not_observed_requires_certification_review_and_a_new_action()
             "Operation":record.operation_id(),"Hash":record.fingerprint()
         });
         let operator = Command::new("pwsh")
-            .args(["-NoProfile","-File","target/rd-live/fixture.ps1","CertifySalesNoDispatch","-Identity",&identity.to_string()])
+            .args(["-NoProfile","-File","scripts/live/fixture.ps1","CertifySalesNoDispatch","-Identity",&identity.to_string()])
             .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
             .output().unwrap();
         assert!(

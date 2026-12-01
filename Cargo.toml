@@ -12,3 +12,12 @@ egui = "=0.37.0"
 egui_dock = "=0.22.0"
 egui_extras = { version = "=0.37.0", default-features = false }
 egui_kittest = { version = "=0.37.0", features = ["snapshot", "wgpu"] }
+
+[profile.dev]
+debug = 0
+incremental = false
+
+[profile.dev-diagnostic]
+inherits = "dev"
+debug = 2
+incremental = true

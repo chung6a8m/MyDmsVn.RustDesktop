@@ -21,6 +21,8 @@ Giải nén ZIP đã kiểm vào một thư mục phiên bản riêng, ví dụ 
 
 ## Tạo gói ở máy A
 
+Xem cấu hình profile, đường dẫn output và hướng dẫn đo dung lượng trước khi build tại máy. [Build và dung lượng trên Windows](windows-build-storage.md)
+
 Workflow **Windows release package** dùng cùng quy trình với Desktop CI. Manual dispatch có thể nhận version Cargo dự kiến của bản cần đóng gói. Trên nhánh đang thử trước khi workflow có mặt ở nhánh mặc định, lấy gói từ lần chạy Desktop CI của chính commit đó. Workflow lưu artifact của lần chạy Actions.
 
 Trên checkout sạch ở Windows x64 có Rustup và công cụ MSVC, dùng PowerShell 7.3 trở lên để chạy cùng script. `-ExpectedVersion` có thể bỏ trống để lấy version trong Cargo metadata của `mydmsvn-desktop`.
