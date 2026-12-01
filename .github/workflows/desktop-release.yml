@@ -1,0 +1,51 @@
+name: Windows release package
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Expected Cargo package version
+        type: string
+        required: false
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Expected Cargo package version
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-2025
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain
+      - name: Test ZIP and hash verification
+        shell: pwsh
+        run: ./scripts/Test-WindowsReleasePackage.ps1
+      - name: Test workspace backup verification
+        shell: pwsh
+        run: ./scripts/Test-WindowsWorkspaceBackup.ps1
+      - name: Test, build and verify the Windows release
+        id: package
+        shell: pwsh
+        env:
+          REQUESTED_PACKAGE_VERSION: ${{ inputs.version }}
+        run: |
+          ./scripts/Package-WindowsRelease.ps1 `
+            -ExpectedCommit $env:GITHUB_SHA `
+            -ExpectedVersion $env:REQUESTED_PACKAGE_VERSION `
+            -OutputDirectory (Join-Path $env:RUNNER_TEMP 'mydmsvn-release')
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.artifact_name }}
+          path: ${{ runner.temp }}/mydmsvn-release/
+          if-no-files-found: error

@@ -1,0 +1,180 @@
+{
+  "formatVersion": 1,
+  "backend": {
+    "repository": "https://github.com/chung6a8m/MyDmsVn-Vps",
+    "commit": "489c74df3fdee0cad5b31b74dbf5c527e3b53fe5"
+  },
+  "endpointMap": "endpoint-map.json",
+  "configuration": {
+    "operationMode": {
+      "hostEnvironmentVariable": "MYDMSVN_WEB_OPERATION_MODE",
+      "existingDesktopEnvironmentVariable": "MYDMSVN_DESKTOP_OPERATION_MODE",
+      "allowedValues": [
+        "legacy-web11",
+        "web4",
+        "web5"
+      ],
+      "required": true,
+      "sources": [
+        "src/MyDmsVn.Server.AspNetCoreHost/Configuration/WebHostOptions.cs#Read",
+        "src/MyDmsVn.Desktop.Infrastructure.Http/HttpDesktopOperationSettings.cs#FromEnvironment"
+      ]
+    },
+    "DesktopApiEnabled": {
+      "environmentVariable": "MYDMSVN_WEB_DESKTOP_API",
+      "default": false,
+      "enabledValue": "enabled",
+      "disabledValue": "disabled",
+      "independentOfOperationMode": true,
+      "appliesTo": [
+        "Catalog CRUD",
+        "Security",
+        "Foundation"
+      ],
+      "onDisabled": {
+        "httpStatus": 404,
+        "code": "NotFound",
+        "after": "transport and bearer admission"
+      },
+      "sources": [
+        "src/MyDmsVn.Server.AspNetCoreHost/Configuration/WebHostOptions.cs#Read",
+        "src/MyDmsVn.Server.AspNetCoreHost/Composition/NativeApiRegistration.cs#AdmitDesktopFeatureAsync"
+      ]
+    },
+    "Web6CandidateEnabled": {
+      "environmentVariable": "MYDMSVN_WEB6_RESEND_ELIGIBILITY",
+      "default": false,
+      "enabledValue": "receipt-v1",
+      "disabledValue": "disabled",
+      "requiredOperationMode": "web5",
+      "requiredEnvironmentVariables": [
+        "MYDMSVN_WEB6_CANDIDATE_ID",
+        "MYDMSVN_WEB6_CANDIDATE_ROOT",
+        "MYDMSVN_WEB_SECURITY_AUDIT_PATH"
+      ],
+      "candidateIdPattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+      "protectedAuditPathWithinCandidateRoot": true,
+      "sources": [
+        "src/MyDmsVn.Server.AspNetCoreHost/Configuration/WebHostOptions.cs#Read",
+        "src/MyDmsVn.Server.AspNetCoreHost/Features/Operations/ResendController.cs#Enabled"
+      ]
+    }
+  },
+  "featureMatrix": {
+    "columns": [
+      "legacy-web11",
+      "web4",
+      "web5",
+      "web5-with-eligible-web6-candidate"
+    ],
+    "applicability": "Subject to transport, admission, application permissions and the deployment startup checks.",
+    "rows": [
+      {
+        "feature": "auth, health, Catalog lookup, Receipt/Sales reads and inventory",
+        "methodCount": 16,
+        "values": [
+          true,
+          true,
+          true,
+          true
+        ]
+      },
+      {
+        "feature": "Desktop-gated Catalog CRUD, Security and Foundation",
+        "methodCount": 28,
+        "values": [
+          "DesktopApiEnabled",
+          "DesktopApiEnabled",
+          "DesktopApiEnabled",
+          "DesktopApiEnabled"
+        ]
+      },
+      {
+        "feature": "Receipt/Sales create, update-draft, post",
+        "methodCount": 6,
+        "values": [
+          "legacy-unjournalled",
+          "web4-v1-journal",
+          "web4-v1-journal",
+          "web4-v1-journal"
+        ]
+      },
+      {
+        "feature": "WEB4 v1 context and status",
+        "methodCount": 2,
+        "values": [
+          false,
+          true,
+          true,
+          true
+        ]
+      },
+      {
+        "feature": "WEB5 v2 context and resolution",
+        "methodCount": 2,
+        "values": [
+          false,
+          false,
+          true,
+          true
+        ]
+      },
+      {
+        "feature": "WEB6 v3 context, receipt and eligibility",
+        "methodCount": 3,
+        "values": [
+          false,
+          false,
+          false,
+          true
+        ]
+      }
+    ],
+    "startupSqlSchemaCheckers": [
+      "SqlWebSchema11CompatibilityChecker",
+      "SqlWebSchemaCompatibilityChecker",
+      "SqlWeb5SchemaCompatibilityChecker",
+      "SqlWeb5SchemaCompatibilityChecker"
+    ],
+    "startupSource": "src/MyDmsVn.Server.AspNetCoreHost/Composition/HostServiceCollectionExtensions.cs#AddVps10HostServices"
+  },
+  "clientProtocol": {
+    "selectFromConfiguredMode": true,
+    "autoDetectFrom404": false,
+    "fallbackOn404": false,
+    "automaticRetryOn404": false,
+    "defaultWeb6Resend": false,
+    "recoveryReads": {
+      "legacy-web11": [],
+      "web4": [
+        "/api/v1/operations/context",
+        "/api/v1/operations/{operationId}"
+      ],
+      "web5": [
+        "/api/v2/operations/context",
+        "/api/v2/operations/{operationId}/resolution"
+      ]
+    },
+    "on404": {
+      "NotFound": "Route or resource is unavailable for this request. Keep the configured deployment profile.",
+      "Operation.NotObserved": "Keep the operation UNKNOWN with its original identity; absence does not establish non-execution.",
+      "ambiguous-write": "Keep the durable pending record and fence. Use only the recovery allowed by the route family."
+    },
+    "sources": [
+      "src/MyDmsVn.Desktop.Infrastructure.Http/HttpDesktopOperationSettings.cs",
+      "src/MyDmsVn.Desktop.Infrastructure.Http/HttpDesktopOperations.cs",
+      "src/MyDmsVn.Server.AspNetCoreHost/Features/Operations/OperationsController.cs#Status",
+      "src/MyDmsVn.Server.AspNetCoreHost/Features/Operations/ResolutionController.cs#Resolution"
+    ]
+  },
+  "openApi": {
+    "document": "v1-native",
+    "hostPath": "/openapi/v1-native.json",
+    "availableIn": [
+      "Development"
+    ],
+    "artifact": "openapi/v1-native.json",
+    "runtimeRequired": false,
+    "source": "src/MyDmsVn.Server.AspNetCoreHost/Composition/NativeApiRegistration.cs#MapNativeOpenApi"
+  }
+}

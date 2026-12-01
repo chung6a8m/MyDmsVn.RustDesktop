@@ -1,0 +1,3 @@
+# Hashes cover exact bytes, including upstream whitespace and line endings.
+*.json -text
+fixtures/** -text whitespace=cr-at-eol

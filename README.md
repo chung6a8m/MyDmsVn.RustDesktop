@@ -2,7 +2,7 @@
 
 Desktop client Rust cho hệ thống MyDmsVn, dùng **egui/eframe + wgpu**, **egui_dock** và backend **ASP.NET Core của MyDmsVn-Vps**.
 
-Thiết kế và roadmap được Owner chấp thuận ngày **01/12/2026 (Asia/Bangkok)**. Repository được khởi tạo bằng tài liệu; các increment triển khai chưa bắt đầu. Trạng thái hiện hành chỉ được quản lý tại [roadmap index](docs/roadmap/README.md).
+Thiết kế và roadmap được Owner chấp thuận ngày **01/12/2026 (Asia/Bangkok)**. Trạng thái hiện hành chỉ được quản lý tại [roadmap index](docs/roadmap/README.md).
 
 ## Đọc trước khi triển khai
 
@@ -25,8 +25,15 @@ Thiết kế và roadmap được Owner chấp thuận ngày **01/12/2026 (Asia/
 - Host: [src/MyDmsVn.Server.AspNetCoreHost](https://github.com/chung6a8m/MyDmsVn-Vps/tree/489c74df3fdee0cad5b31b74dbf5c527e3b53fe5/src/MyDmsVn.Server.AspNetCoreHost).
 - Baseline đã đối chiếu: [`489c74df3fdee0cad5b31b74dbf5c527e3b53fe5`](https://github.com/chung6a8m/MyDmsVn-Vps/commit/489c74df3fdee0cad5b31b74dbf5c527e3b53fe5); `main` được kiểm tra lại ngày 01/12/2026 vẫn ở SHA này.
 
-RD-00B sẽ pin snapshot OpenAPI/corpus và kiểm chứng adapter Rust. Không yêu cầu máy người dùng có sibling checkout của backend hoặc truy cập OpenAPI trong Production.
+RD-00B ghim snapshot OpenAPI, corpus và bộ kiểm thử hợp đồng Rust tại [backend baseline](contracts/backend-baseline.json). Không yêu cầu máy người dùng có sibling checkout của backend hoặc truy cập OpenAPI trong Production.
 
-## Bước tiếp theo
+## Chạy trên Windows
 
-Thực hiện **RD-00A — Renderer và UI test harness** cùng **RD-00B — Tương thích backend** theo phạm vi trong roadmap. Việc commit tài liệu không xác nhận đã build ứng dụng, chạy integration test hoặc kiểm chứng Windows/GPU/SQL thực tế.
+```powershell
+cargo run --locked -p mydmsvn-desktop
+cargo test --workspace --locked
+```
+
+Rustup dùng phiên bản ở `rust-toolchain.toml`. Build cần toolchain MSVC cho Windows. Bằng chứng build, thử cửa sổ native và snapshot được ghi trong roadmap.
+
+[Tải và kiểm gói Windows, sao lưu dữ liệu và xử lý nâng cấp](docs/operations/windows-release.md).

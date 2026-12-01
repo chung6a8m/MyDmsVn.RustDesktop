@@ -1,0 +1,1057 @@
+[
+  {
+    "caseId": "VPS02-PRODUCT-LIST",
+    "variant": "success",
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "data": {
+        "items": [
+          {
+            "id": 1,
+            "code": "P1",
+            "name": "Product",
+            "unit": "kg",
+            "isActive": true
+          }
+        ],
+        "pageNumber": 2,
+        "pageSize": 25,
+        "totalCount": 1
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-PRODUCT-LIST",
+    "variant": "permission",
+    "status": 403,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "error": {
+        "code": "Auth.Forbidden",
+        "message": "The operation is not permitted.",
+        "details": [],
+        "correlationId": "vps05c_live_28"
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-PRODUCT-GET",
+    "variant": "success",
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "data": {
+        "id": 1,
+        "code": "P1",
+        "name": "Product",
+        "unit": "kg",
+        "isActive": true
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-PRODUCT-GET",
+    "variant": "permission",
+    "status": 403,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "error": {
+        "code": "Auth.Forbidden",
+        "message": "The operation is not permitted.",
+        "details": [],
+        "correlationId": "vps05c_live_28"
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-PRODUCT-CREATE",
+    "variant": "success",
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "data": {
+        "id": 1,
+        "code": "P1",
+        "name": "Product",
+        "unit": "kg",
+        "isActive": true
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-PRODUCT-CREATE",
+    "variant": "permission",
+    "status": 403,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "error": {
+        "code": "Auth.Forbidden",
+        "message": "The operation is not permitted.",
+        "details": [],
+        "correlationId": "vps05c_live_28"
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-PRODUCT-UPDATE",
+    "variant": "success",
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "data": {
+        "id": 1,
+        "code": "P1",
+        "name": "Product",
+        "unit": "kg",
+        "isActive": true
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-PRODUCT-UPDATE",
+    "variant": "permission",
+    "status": 403,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "error": {
+        "code": "Auth.Forbidden",
+        "message": "The operation is not permitted.",
+        "details": [],
+        "correlationId": "vps05c_live_28"
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-PRODUCT-ACTIVE",
+    "variant": "success",
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "data": {}
+    }
+  },
+  {
+    "caseId": "VPS02-PRODUCT-ACTIVE",
+    "variant": "permission",
+    "status": 403,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "error": {
+        "code": "Auth.Forbidden",
+        "message": "The operation is not permitted.",
+        "details": [],
+        "correlationId": "vps05c_live_28"
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-WAREHOUSE-LIST",
+    "variant": "success",
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "data": {
+        "items": [
+          {
+            "id": 1,
+            "code": "W1",
+            "name": "Warehouse",
+            "isActive": true
+          }
+        ],
+        "pageNumber": 2,
+        "pageSize": 25,
+        "totalCount": 1
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-WAREHOUSE-LIST",
+    "variant": "permission",
+    "status": 403,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "error": {
+        "code": "Auth.Forbidden",
+        "message": "The operation is not permitted.",
+        "details": [],
+        "correlationId": "vps05c_live_28"
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-WAREHOUSE-GET",
+    "variant": "success",
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "data": {
+        "id": 1,
+        "code": "W1",
+        "name": "Warehouse",
+        "isActive": true
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-WAREHOUSE-GET",
+    "variant": "permission",
+    "status": 403,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "error": {
+        "code": "Auth.Forbidden",
+        "message": "The operation is not permitted.",
+        "details": [],
+        "correlationId": "vps05c_live_28"
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-WAREHOUSE-CREATE",
+    "variant": "success",
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "data": {
+        "id": 1,
+        "code": "W1",
+        "name": "Warehouse",
+        "isActive": true
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-WAREHOUSE-CREATE",
+    "variant": "permission",
+    "status": 403,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "error": {
+        "code": "Auth.Forbidden",
+        "message": "The operation is not permitted.",
+        "details": [],
+        "correlationId": "vps05c_live_28"
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-WAREHOUSE-UPDATE",
+    "variant": "success",
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "data": {
+        "id": 1,
+        "code": "W1",
+        "name": "Warehouse",
+        "isActive": true
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-WAREHOUSE-UPDATE",
+    "variant": "permission",
+    "status": 403,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "error": {
+        "code": "Auth.Forbidden",
+        "message": "The operation is not permitted.",
+        "details": [],
+        "correlationId": "vps05c_live_28"
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-WAREHOUSE-ACTIVE",
+    "variant": "success",
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "data": {}
+    }
+  },
+  {
+    "caseId": "VPS02-WAREHOUSE-ACTIVE",
+    "variant": "permission",
+    "status": 403,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "error": {
+        "code": "Auth.Forbidden",
+        "message": "The operation is not permitted.",
+        "details": [],
+        "correlationId": "vps05c_live_28"
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-EMPLOYEE-LIST",
+    "variant": "success",
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "data": {
+        "items": [
+          {
+            "id": 1,
+            "code": "E1",
+            "name": "Employee",
+            "userId": 1,
+            "isActive": true
+          }
+        ],
+        "pageNumber": 2,
+        "pageSize": 25,
+        "totalCount": 1
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-EMPLOYEE-LIST",
+    "variant": "permission",
+    "status": 403,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "error": {
+        "code": "Auth.Forbidden",
+        "message": "The operation is not permitted.",
+        "details": [],
+        "correlationId": "vps05c_live_28"
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-EMPLOYEE-GET",
+    "variant": "success",
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "data": {
+        "id": 1,
+        "code": "E1",
+        "name": "Employee",
+        "userId": 1,
+        "isActive": true
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-EMPLOYEE-GET",
+    "variant": "permission",
+    "status": 403,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "error": {
+        "code": "Auth.Forbidden",
+        "message": "The operation is not permitted.",
+        "details": [],
+        "correlationId": "vps05c_live_28"
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-EMPLOYEE-CREATE",
+    "variant": "success",
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "data": {
+        "id": 1,
+        "code": "E1",
+        "name": "Employee",
+        "userId": 1,
+        "isActive": true
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-EMPLOYEE-CREATE",
+    "variant": "permission",
+    "status": 403,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "error": {
+        "code": "Auth.Forbidden",
+        "message": "The operation is not permitted.",
+        "details": [],
+        "correlationId": "vps05c_live_28"
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-EMPLOYEE-UPDATE",
+    "variant": "success",
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "data": {
+        "id": 1,
+        "code": "E1",
+        "name": "Employee",
+        "userId": 1,
+        "isActive": true
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-EMPLOYEE-UPDATE",
+    "variant": "permission",
+    "status": 403,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "error": {
+        "code": "Auth.Forbidden",
+        "message": "The operation is not permitted.",
+        "details": [],
+        "correlationId": "vps05c_live_28"
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-EMPLOYEE-ACTIVE",
+    "variant": "success",
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "data": {}
+    }
+  },
+  {
+    "caseId": "VPS02-EMPLOYEE-ACTIVE",
+    "variant": "permission",
+    "status": 403,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "error": {
+        "code": "Auth.Forbidden",
+        "message": "The operation is not permitted.",
+        "details": [],
+        "correlationId": "vps05c_live_28"
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-CUSTOMER-LIST",
+    "variant": "success",
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "data": {
+        "items": [
+          {
+            "id": 1,
+            "code": "C1",
+            "name": "Customer",
+            "isActive": true
+          }
+        ],
+        "pageNumber": 2,
+        "pageSize": 25,
+        "totalCount": 1
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-CUSTOMER-LIST",
+    "variant": "permission",
+    "status": 403,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "error": {
+        "code": "Auth.Forbidden",
+        "message": "The operation is not permitted.",
+        "details": [],
+        "correlationId": "vps05c_live_28"
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-CUSTOMER-GET",
+    "variant": "success",
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "data": {
+        "id": 1,
+        "code": "C1",
+        "name": "Customer",
+        "isActive": true
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-CUSTOMER-GET",
+    "variant": "permission",
+    "status": 403,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "error": {
+        "code": "Auth.Forbidden",
+        "message": "The operation is not permitted.",
+        "details": [],
+        "correlationId": "vps05c_live_28"
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-CUSTOMER-CREATE",
+    "variant": "success",
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "data": {
+        "id": 1,
+        "code": "C1",
+        "name": "Customer",
+        "isActive": true
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-CUSTOMER-CREATE",
+    "variant": "permission",
+    "status": 403,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "error": {
+        "code": "Auth.Forbidden",
+        "message": "The operation is not permitted.",
+        "details": [],
+        "correlationId": "vps05c_live_28"
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-CUSTOMER-UPDATE",
+    "variant": "success",
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "data": {
+        "id": 1,
+        "code": "C1",
+        "name": "Customer",
+        "isActive": true
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-CUSTOMER-UPDATE",
+    "variant": "permission",
+    "status": 403,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "error": {
+        "code": "Auth.Forbidden",
+        "message": "The operation is not permitted.",
+        "details": [],
+        "correlationId": "vps05c_live_28"
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-CUSTOMER-ACTIVE",
+    "variant": "success",
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "data": {}
+    }
+  },
+  {
+    "caseId": "VPS02-CUSTOMER-ACTIVE",
+    "variant": "permission",
+    "status": 403,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "error": {
+        "code": "Auth.Forbidden",
+        "message": "The operation is not permitted.",
+        "details": [],
+        "correlationId": "vps05c_live_28"
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-PERMISSION-CHECK",
+    "variant": "success",
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "data": {
+        "permissionKey": "Catalog.Products.Read",
+        "isAllowed": true
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-PERMISSION-CHECK",
+    "variant": "permission",
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "data": {
+        "permissionKey": "Catalog.Products.Read",
+        "isAllowed": false
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-PERMISSION-CATALOG",
+    "variant": "success",
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "data": {
+        "applicationVersion": "1",
+        "catalogDigest": "digest",
+        "items": [
+          {
+            "key": "Security.Users.Manage",
+            "module": "Bảo mật",
+            "description": "Quản lý \"người dùng\"",
+            "status": "Active"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-PERMISSION-CATALOG",
+    "variant": "permission",
+    "status": 403,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "error": {
+        "code": "Auth.Forbidden",
+        "message": "The operation is not permitted.",
+        "details": [],
+        "correlationId": "vps05c_live_28"
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-USERS",
+    "variant": "success",
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "data": [
+        {
+          "userId": 1,
+          "username": "alice",
+          "displayName": "Álice \"Admin\"",
+          "isActive": true,
+          "assignmentRevision": 9007199254740993,
+          "roleIds": [
+            7
+          ],
+          "directDecisions": [
+            {
+              "permissionKey": "Security.Users.Manage"
+            }
+          ],
+          "isProtectedAccount": true
+        }
+      ]
+    }
+  },
+  {
+    "caseId": "VPS02-USERS",
+    "variant": "permission",
+    "status": 403,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "error": {
+        "code": "Auth.Forbidden",
+        "message": "The operation is not permitted.",
+        "details": [],
+        "correlationId": "vps05c_live_28"
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-ROLES",
+    "variant": "success",
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "data": [
+        {
+          "roleId": 7,
+          "name": "Quản trị",
+          "isActive": true,
+          "assignmentRevision": 9007199254740993,
+          "memberUserIds": [
+            1
+          ],
+          "permissionKeys": [
+            "Security.Users.Manage"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "caseId": "VPS02-ROLES",
+    "variant": "permission",
+    "status": 403,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "error": {
+        "code": "Auth.Forbidden",
+        "message": "The operation is not permitted.",
+        "details": [],
+        "correlationId": "vps05c_live_28"
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-SECURITY-MUTATION",
+    "variant": "success",
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "data": {
+        "assignmentRevision": 1,
+        "changed": true
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-SECURITY-MUTATION",
+    "variant": "permission",
+    "status": 403,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "error": {
+        "code": "Auth.Forbidden",
+        "message": "The operation is not permitted.",
+        "details": [],
+        "correlationId": "vps05c_live_28"
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-IMPORT-PREVIEW",
+    "variant": "success",
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "data": {
+        "import": {
+          "schemaVersion": 1,
+          "targetType": 1,
+          "targetId": 3,
+          "entries": [
+            {
+              "permissionKey": "Báo cáo \"Đặc biệt\"\n",
+              "granted": true
+            }
+          ]
+        },
+        "targetName": "Quản trị",
+        "targetRevision": 1,
+        "catalogDigest": "digest",
+        "additions": [
+          {
+            "permissionKey": "Báo cáo \"Đặc biệt\"\n",
+            "granted": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-IMPORT-PREVIEW",
+    "variant": "permission",
+    "status": 403,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "error": {
+        "code": "Auth.Forbidden",
+        "message": "The operation is not permitted.",
+        "details": [],
+        "correlationId": "vps05c_live_28"
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-IMPORT-APPLY",
+    "variant": "success",
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "data": {
+        "targetRevision": 9007199254740993,
+        "addedCount": 1,
+        "changed": true
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-IMPORT-APPLY",
+    "variant": "permission",
+    "status": 403,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "error": {
+        "code": "Auth.Forbidden",
+        "message": "The operation is not permitted.",
+        "details": [],
+        "correlationId": "vps05c_live_28"
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-FOUNDATION",
+    "variant": "success",
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "data": {
+        "isReady": true,
+        "runtime": "net48"
+      }
+    }
+  },
+  {
+    "caseId": "VPS02-FOUNDATION",
+    "variant": "permission",
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Correlation-ID": "vps05c_live_28",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "data": {
+        "isReady": true,
+        "runtime": "net48"
+      }
+    }
+  }
+]

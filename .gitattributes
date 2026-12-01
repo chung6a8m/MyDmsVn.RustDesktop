@@ -1,0 +1,13 @@
+*.rs text eol=lf
+*.toml text eol=lf
+Cargo.lock text eol=lf
+*.yml text eol=lf
+*.ps1 text eol=lf
+*.png binary
+*.ttf binary
+contracts/fixtures/** -text
+.editorconfig text eol=lf
+.gitattributes text eol=lf
+.gitignore text eol=lf
+*.md -text whitespace=cr-at-eol
+crates/desktop/assets/NotoSans-OFL.txt -text whitespace=-blank-at-eol
