@@ -151,7 +151,8 @@ fn recovery_panel_only_shows_operation_identity_to_its_verified_owner() {
     fn wait_for(harness: &mut Harness<'_, Shell>, label: &str) {
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
-            harness.run();
+            // The recovery spinner can keep requesting frames until SQLite replies.
+            harness.step();
             if harness.query_by_label(label).is_some() {
                 return;
             }
@@ -179,12 +180,13 @@ fn recovery_panel_only_shows_operation_identity_to_its_verified_owner() {
     wait_for(&mut harness, &label);
 
     harness.state_mut().set_authenticated_scope(Some(scope(2)));
-    harness.run();
+    harness.step();
     assert!(harness.query_by_label(&label).is_none());
     wait_for(
         &mut harness,
         "Có thao tác đang chờ. Đăng nhập đúng tài khoản và máy chủ để kiểm tra.",
     );
+    assert!(harness.query_by_label(&label).is_none());
 }
 
 async fn live_session() -> (api_client::auth::SessionClient, Scope, u64) {
