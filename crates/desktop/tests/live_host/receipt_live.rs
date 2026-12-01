@@ -1,5 +1,4 @@
-#[path = "support/live.rs"]
-mod live;
+use super::live;
 
 use std::{cell::Cell, path::PathBuf, process::Command};
 
@@ -26,7 +25,7 @@ use mydmsvn_desktop::{
 };
 use serde_json::json;
 
-const CASE: &str = "live_receipt_lifecycle_conflict_and_post_recovery";
+const CASE: &str = "receipt_live::live_receipt_lifecycle_conflict_and_post_recovery";
 
 fn seed(key: &str) -> i32 {
     std::env::var(key).unwrap().parse().unwrap()

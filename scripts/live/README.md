@@ -38,3 +38,25 @@ pwsh -NoProfile -File scripts/live/fixture.ps1 Stop
 - Ca in thử yêu cầu `RD_LIVE_ALLOW_PRINT=isolated-microsoft-pdf-only` và máy in Microsoft Print to PDF.
 
 `Stats -OperationId <guid>` giới hạn thống kê journal ở một operation của writer. `Test-LiveHarness.ps1` kiểm tra cấu hình và mapping biến môi trường bằng dữ liệu tổng hợp, không cần Host/Docker/SQL.
+
+## Chọn ca sau RD-BUILD-01B
+
+`test.ps1` đặt mặc định một thread cho libtest vì các ca live có thể dùng chung tài khoản và dữ liệu seed. Chọn từng ca với fixture mới khi ca cần dữ liệu seed nguyên vẹn. Dùng `cargo test … -- --list --ignored --exact <tên_đầy_đủ>` để xác nhận bộ lọc tìm thấy đúng một ca trước khi gọi launcher.
+
+| Nhóm | Cargo selector | Tên libtest với `--exact` |
+| --- | --- | --- |
+| Session | `-p api_client --lib` | `auth::live_tests::live_host_sql_login_rotation_logout_and_current_permissions` |
+| Recovery | `-p mydmsvn-desktop --test recovery_flow` | `live_sql_committed_lost_ack_survives_client_process_restart` |
+| Products | `-p mydmsvn-desktop --test live_host` | `products_live::live_products_use_catalog_wire_and_keep_lost_write_fenced_after_readback` |
+| Catalog | `-p mydmsvn-desktop --test live_host` | `catalog_live::live_catalog_crud_and_ambiguous_customer_readback_keep_entity_scope` |
+| Receipt | `-p mydmsvn-desktop --test live_host` | `receipt_live::live_receipt_lifecycle_conflict_and_post_recovery` |
+| Sales recovery | `-p mydmsvn-desktop --test live_host` | `sales_live::live_sales_keeps_line_identity_and_recovers_post_after_actor_switch` |
+| Sales operator | `-p mydmsvn-desktop --test live_host` | `sales_live::live_web5_sales_not_observed_requires_certification_review_and_a_new_action` |
+| In thử | `-p mydmsvn-desktop --lib` | `printing_runtime::tests::live_prints_only_authorized_receipt_and_sale_and_produces_multipage_sample` |
+
+```powershell
+$case = 'receipt_live::live_receipt_lifecycle_conflict_and_post_recovery'
+cargo test -p mydmsvn-desktop --test live_host --locked -- --list --ignored --exact $case
+$env:RD_LIVE_ALLOW_MUTATION = 'isolated-rust-desktop-only'
+pwsh -NoProfile -File scripts/live/test.ps1 test -p mydmsvn-desktop --test live_host --locked $case -- --ignored --exact --nocapture
+```

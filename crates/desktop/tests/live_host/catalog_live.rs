@@ -18,8 +18,7 @@ use client_core::{
 };
 use mydmsvn_desktop::recovery::{Attempt, DispatchResult, WriteGate};
 
-#[path = "support/live.rs"]
-mod live;
+use super::live;
 
 async fn warehouse_write(
     gate: &WriteGate,

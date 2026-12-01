@@ -29,7 +29,8 @@
 | RD-05 | Nhập hàng nhiều dòng; nháp máy/server; chốt và đối soát | RD-04, RD-02B | VERIFIED · [Bằng chứng](rd-05.md) |
 | RD-06 | Bán hàng: bàn phím, đơn giá, hàng tặng, dòng trùng và recovery | RD-05 | VERIFIED · [Bằng chứng](rd-06.md) |
 | RD-07 | In chứng từ, đóng gói, nâng cấp và chẩn đoán vận hành | RD-05; RD-06 cho phạm vi Sales | VERIFIED · [Bằng chứng](rd-07.md) |
-| RD-BUILD-01A | Profile build nhẹ, đo và dọn compiler output có phạm vi, đưa mã live harness vào Git | RD-07 | IMPLEMENTED · [Hướng dẫn Windows](../operations/windows-build-storage.md) |
+| RD-BUILD-01A | Profile build nhẹ, đo và dọn compiler output có phạm vi, đưa mã live harness vào Git | RD-07 | IMPLEMENTED · [Bằng chứng](rd-build-01.md) |
+| RD-BUILD-01B | Gom integration test desktop theo phạm vi và đối chiếu tất cả ca | RD-BUILD-01A | IMPLEMENTED · [Ánh xạ và bằng chứng](rd-build-01.md) |
 
 RD-00A/RD-00B là thí nghiệm kiểm chứng có phạm vi hẹp. Khi giữ lại mã thí nghiệm, phải đưa nó qua ranh giới và kiểm tra của increment sản phẩm sở hữu phần đó. Không coi demo dùng API giả là chức năng nghiệp vụ đã chạy được.
 

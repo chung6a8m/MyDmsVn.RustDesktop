@@ -3,11 +3,11 @@ use mydmsvn_desktop::printing::{PrintDocument, PrintKind};
 use serde_json::{Value, json};
 
 const RECEIPT: &str =
-    include_str!("../../../contracts/fixtures/web3-v1/receipt-get-posted-response.json");
+    include_str!("../../../../contracts/fixtures/web3-v1/receipt-get-posted-response.json");
 const SALES: &str =
-    include_str!("../../../contracts/fixtures/web2-v1/sales-get-posted-response.json");
+    include_str!("../../../../contracts/fixtures/web2-v1/sales-get-posted-response.json");
 const SALES_DRAFT: &str =
-    include_str!("../../../contracts/fixtures/web2-v1/sales-get-draft-response.json");
+    include_str!("../../../../contracts/fixtures/web2-v1/sales-get-draft-response.json");
 
 #[test]
 fn receipt_uses_selected_identity_and_server_fields_without_inventing_a_total() {

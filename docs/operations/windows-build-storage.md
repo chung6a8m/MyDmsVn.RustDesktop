@@ -11,7 +11,7 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 ```
 
-Profile mặc định của development bỏ debug symbols và tắt incremental. Profile test kế thừa các thiết lập này từ dev, gồm cả debug assertions và overflow checks. Việc tắt incremental có thể làm lượt biên dịch lại sau sửa mã chậm hơn. Dùng profile riêng khi cần đầy đủ debug symbols và incremental.
+Profile mặc định của development dùng debug = 0 và tắt incremental. MSVC vẫn có thể tạo PDB từ thông tin của linker. Profile test kế thừa các thiết lập này từ dev, gồm cả debug assertions và overflow checks. Việc tắt incremental có thể làm lượt biên dịch lại sau sửa mã chậm hơn. Dùng profile riêng khi cần đầy đủ debug symbols và incremental.
 
 ```powershell
 cargo run --locked -p mydmsvn-desktop --profile dev-diagnostic
@@ -43,3 +43,13 @@ Nếu dùng worktree, đặt output riêng cho từng checkout hoặc ghi rõ c�
 ## Live Host/SQL
 
 Mã launcher và fixture tái sử dụng được theo dõi ở `scripts/live/`. Giữ cấu hình/credentials, dữ liệu và bằng chứng local ngoài build output. Các lệnh trong bằng chứng RD-02A đến RD-07 mô tả layout tại thời điểm chạy. Xem hướng dẫn harness để chuẩn bị điều kiện cô lập và quyền cho lượt chạy mới. [Live harness](../../scripts/live/README.md)
+
+## Chọn integration test desktop
+
+```powershell
+cargo test --locked -p mydmsvn-desktop --test application -- receipt_storage::
+cargo test --locked -p mydmsvn-desktop --test ui -- snapshot_on_d3d12
+cargo test --locked -p mydmsvn-desktop --test recovery_flow
+```
+
+Với `--exact`, dùng tên module kèm tên ca, ví dụ `shell::shell_snapshot_on_d3d12_software_adapter`. Xem ánh xạ các target cũ và cách đo của increment. [RD-BUILD-01](../roadmap/rd-build-01.md)

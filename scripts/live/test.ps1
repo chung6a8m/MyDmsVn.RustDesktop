@@ -13,6 +13,7 @@ $start.WorkingDirectory = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..
 $start.UseShellExecute = $false
 foreach ($cargoArgument in $args) { $start.ArgumentList.Add([string] $cargoArgument) }
 foreach ($name in $settings.Keys) { $start.Environment[$name] = $settings[$name] }
+$start.Environment['RUST_TEST_THREADS'] = '1'
 
 $child = [Diagnostics.Process]::Start($start)
 try { $child.WaitForExit(); exit $child.ExitCode }

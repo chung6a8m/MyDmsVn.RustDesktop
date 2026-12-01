@@ -1,5 +1,4 @@
-#[path = "support/live.rs"]
-mod live;
+use super::live;
 
 use std::{cell::Cell, path::PathBuf, process::Command};
 
@@ -27,7 +26,8 @@ use mydmsvn_desktop::{
 };
 use serde_json::json;
 
-const CASE: &str = "live_sales_keeps_line_identity_and_recovers_post_after_actor_switch";
+const CASE: &str =
+    "sales_live::live_sales_keeps_line_identity_and_recovers_post_after_actor_switch";
 
 fn id(key: &str) -> i32 {
     std::env::var(key).unwrap().parse().unwrap()

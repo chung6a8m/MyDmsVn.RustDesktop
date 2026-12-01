@@ -16,8 +16,7 @@ use client_core::{
 };
 use mydmsvn_desktop::recovery::{Attempt, DispatchResult, WriteGate};
 
-#[path = "support/live.rs"]
-mod live;
+use super::live;
 
 fn gate(directory: &Path) -> WriteGate {
     WriteGate::new(directory.join("pending.sqlite3"))
